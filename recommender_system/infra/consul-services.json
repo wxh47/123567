@@ -1,0 +1,22 @@
+{
+  "services": [
+    {
+      "name": "recommender-api",
+      "id": "recommender-api-1",
+      "address": "recommender-api-1",
+      "port": 8000,
+      "checks": [
+        {
+          "http": "http://recommender-api-1:8000/health",
+          "interval": "10s"
+        }
+      ]
+    },
+    {
+      "name": "neo4j-graph-engine",
+      "id": "neo4j-graph-engine-1",
+      "address": "neo4j",
+      "port": 7687
+    }
+  ]
+}

@@ -1,0 +1,163 @@
+import uuid
+from pathlib import Path
+from typing import Optional
+from urllib.parse import urlencode
+
+from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from repositories.game_repository import get_game_repository
+from schemas import EventBatch, LoginRequest, LoginResponse, PurchaseRequest, PurchaseResponse, RecommendationResponse, SteamLibraryResponse, SteamLibrarySyncRequest
+from services.event_pipeline import EventPipeline
+from services.recommendation_service import RecommendationService
+from services.steam_service import SteamService
+
+
+app = FastAPI(title="Steam Game Recommendation API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def disable_frontend_cache(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.endswith((".html", ".js", ".css")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+repo = get_game_repository()
+events = EventPipeline()
+recommendations = RecommendationService(repo, events)
+steam = SteamService()
+FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+
+
+def require_token(authorization: Optional[str]) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+    return authorization.removeprefix("Bearer ").strip()
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "games": len(repo.all_games())}
+
+
+@app.post("/api/login", response_model=LoginResponse)
+def login(payload: LoginRequest):
+    user_id = payload.username.strip().lower().replace(" ", "_")
+    return LoginResponse(token=f"demo-token-{user_id}", user_id=user_id)
+
+
+@app.get("/api/auth/steam/login")
+def steam_login():
+    return RedirectResponse(steam.build_openid_redirect_url())
+
+
+@app.get("/api/auth/steam/callback")
+def steam_callback(request: Request):
+    steam_id = steam.verify_openid_response(request)
+    token = f"steam-token-{steam_id}"
+    query = urlencode({"steam_id": steam_id, "token": token, "auth_provider": "steam"})
+    return RedirectResponse(f"/?{query}")
+
+
+@app.get("/api/games")
+def list_games(
+    q: str = "",
+    tag: str = "",
+    price: str = "",
+    min_rating: int = Query(default=0, ge=0, le=100),
+    limit: int = Query(default=40, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    return repo.list_games(q=q, tag=tag, price=price, min_rating=min_rating, limit=limit, offset=offset)
+
+
+@app.get("/api/tags")
+def list_tags():
+    return {"items": repo.tags()}
+
+
+@app.post("/api/steam/library/sync", response_model=SteamLibraryResponse)
+def sync_steam_library(payload: SteamLibrarySyncRequest, authorization: Optional[str] = Header(default=None)):
+    token = require_token(authorization)
+    if not token.startswith("steam-token-"):
+        raise HTTPException(status_code=403, detail="Steam login is required before syncing your Steam library")
+
+    steam_id = token.removeprefix("steam-token-")
+    raw = steam.sync_owned_games(steam_id, api_key_override=(payload.api_key or "").strip())
+    items = repo.merge_owned_games(raw["owned_games"])
+    matched = [item for item in items if item.get("matched_local_data")]
+    total_playtime_hours = round(sum(item.get("playtime_forever", 0) for item in items) / 60, 1)
+
+    events.publish_batch([
+        {
+            "user_id": f"steam_{steam_id}",
+            "appid": item["appid"],
+            "event_type": "library_sync",
+            "value": item.get("playtime_hours", 0),
+            "payload": {
+                "playtime_forever": item.get("playtime_forever", 0),
+                "matched_local_data": item.get("matched_local_data", False),
+            },
+        }
+        for item in items[:500]
+    ])
+
+    return SteamLibraryResponse(
+        steam_id=steam_id,
+        game_count=raw["game_count"],
+        matched_count=len(matched),
+        total_playtime_hours=total_playtime_hours,
+        items=items,
+    )
+
+
+@app.get("/api/games/{appid}")
+def get_game(appid: int):
+    game = repo.get_game(appid)
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+    return game
+
+
+@app.get("/api/recommendations", response_model=RecommendationResponse)
+def get_recommendations(
+    user_id: str = "guest",
+    appid: Optional[int] = None,
+    limit: int = Query(default=12, ge=1, le=50),
+):
+    items = recommendations.recommend_for_user(user_id=user_id, appid=appid, limit=limit)
+    return RecommendationResponse(user_id=user_id, items=items)
+
+
+@app.post("/api/events")
+def ingest_events(payload: EventBatch, authorization: Optional[str] = Header(default=None)):
+    require_token(authorization)
+    return events.publish_batch([item.model_dump() for item in payload.batch])
+
+
+@app.post("/api/purchase", response_model=PurchaseResponse)
+def purchase(payload: PurchaseRequest, authorization: Optional[str] = Header(default=None)):
+    require_token(authorization)
+    game = repo.get_game(payload.appid)
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+    order_id = f"order-{uuid.uuid4().hex[:12]}"
+    events.publish_batch([{"user_id": payload.user_id, "appid": payload.appid, "event_type": "purchase", "payload": {"order_id": order_id}}])
+    return PurchaseResponse(order_id=order_id, status="paid")
+
+
+app.mount("/data", StaticFiles(directory=str(DATA_DIR)), name="data")
+app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")

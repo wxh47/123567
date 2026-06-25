@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Steam 游戏推荐系统</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23030612'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%230066ff' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%2300f0ff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css?v=20260624-three-login">
+</head>
+<body>
+  <div id="app">
+    <section class="login-page three-login-page" v-if="page === 'login'">
+      <div id="webgl-container" aria-hidden="true"></div>
+      <div id="vignette" aria-hidden="true"></div>
+
+      <div id="ui-layer">
+        <div class="login-nav">
+          <button id="btn-login" class="nav-item ai-mode" type="button">登录</button>
+          <button id="btn-guest" class="nav-item" type="button" @click="username = 'guest'; login()">游客</button>
+        </div>
+
+        <div id="login-wrapper" class="login-wrapper pointer-events-none">
+          <div id="login-backdrop" class="login-backdrop"></div>
+
+          <form id="panel-login" class="login-card three-login-panel" @submit.prevent="login">
+            <button id="btn-close-login" class="login-close" type="button" aria-label="关闭登录面板">
+              <span></span>
+              <span></span>
+            </button>
+
+            <h2>登录</h2>
+
+            <div class="login-fields">
+              <input v-model="username" type="text" autocomplete="username" placeholder="用户名">
+              <input type="password" autocomplete="current-password" placeholder="密码">
+            </div>
+
+            <button class="primary-login-btn" type="submit" :disabled="loginLoading">
+              {{ loginLoading ? '登录中...' : '登录' }}
+            </button>
+
+            <div class="login-actions">
+              <a class="steam-login-link" href="/api/auth/steam/login">Steam</a>
+              <span></span>
+              <button type="button">注册账号</button>
+              <span></span>
+              <button type="button">忘记密码</button>
+            </div>
+
+            <p class="login-error" v-if="loginError">{{ loginError }}</p>
+          </form>
+        </div>
+
+        <div id="floating-tooltip" class="floating-tooltip hidden">
+          <h3 id="tooltip-title"></h3>
+          <p id="tooltip-desc"></p>
+          <div><span>详情 &gt;</span></div>
+        </div>
+      </div>
+      <div class="three-login-stage" aria-hidden="true">
+        <div class="three-cover-wall">
+          <span v-for="n in 42" :key="'login-cover-' + n" class="three-cover-tile"></span>
+        </div>
+        <img class="three-login-hero" src="assets/three-login-hero.png" alt="">
+        <div class="three-login-vignette"></div>
+      </div>
+
+      <div class="three-login-copy">
+        <p class="eyebrow">AI GAME RECOMMENDER</p>
+        <h1>进入你的游戏推荐空间</h1>
+        <p>同步 Steam 游戏库、游玩时长与浏览行为，系统会先推荐高分作品，再根据你的停留和互动刷新个人推荐。</p>
+      </div>
+
+      <div class="login-card three-login-panel">
+        <p class="panel-kicker">Steam Recommendation System</p>
+        <h2>账号登录</h2>
+        <a class="steam-login-btn" href="/api/auth/steam/login">使用 Steam 账号登录</a>
+        <p class="login-hint">将跳转到 Steam 官方页面授权，本系统不会接触你的 Steam 密码。</p>
+        <form @submit.prevent="login">
+          <input v-model="username" placeholder="输入用户名，例如 monkey">
+          <button type="submit" :disabled="loginLoading">{{ loginLoading ? '进入中...' : '演示登录' }}</button>
+        </form>
+        <p class="login-error" v-if="loginError">{{ loginError }}</p>
+      </div>
+
+      <div class="steam-key-modal" v-if="showSteamKeyModal">
+        <form class="steam-key-dialog" @submit.prevent="submitSteamApiKey">
+          <h2>Steam Web API Key</h2>
+          <p>首次同步 Steam 游戏库需要输入一次 Key，之后会自动保存并复用。</p>
+          <input
+            v-model="steamKeyDraft"
+            type="password"
+            autocomplete="off"
+            placeholder="输入 Steam Web API Key"
+          >
+          <div class="steam-key-actions">
+            <button type="submit">保存并同步</button>
+            <button class="secondary-btn" type="button" @click="cancelSteamKeyModal">稍后再说</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <template v-else>
+      <header class="client-bar">
+        <div class="client-left">
+          <span class="steam-dot">●</span>
+          <span>Steam</span>
+          <span>查看</span>
+          <span>好友</span>
+          <span>游戏</span>
+          <span>帮助</span>
+        </div>
+        <div class="client-right">
+          <button class="icon-btn" type="button">🔊</button>
+          <button class="icon-btn muted" type="button">🔔</button>
+          <span class="avatar">🐵</span>
+          <span class="username">{{ user.user_id || 'MONKEY' }}</span>
+          <button class="logout-btn" type="button" @click="logout">退出登录</button>
+        </div>
+      </header>
+
+      <nav class="steam-nav">
+        <a class="steam-brand" :class="{ active: navActive === 'store' }" href="#" @click.prevent="goHome">商店</a>
+        <a href="#library" :class="{ active: navActive === 'library' }" @click.prevent="openLibrary">库</a>
+        <a href="#recommend" :class="{ active: navActive === 'community' }" @click.prevent="goCommunity">社区</a>
+        <a class="profile-link" :class="{ active: navActive === 'ai-analysis' }" href="#analysis" @click.prevent="goAiAnalysis">{{ aiAnalysis.navLabel }}</a>
+      </nav>
+
+      <section class="store-tabs" v-if="page === 'home'">
+        <div class="top-filters">
+          <label class="top-filter search-filter">
+            <span>搜索</span>
+            <input v-model="filters.q" @input="loadGames(true)" placeholder="游戏名、标签、开发商">
+          </label>
+          <label class="top-filter">
+            <span>标签</span>
+            <select v-model="filters.tag" @change="loadGames(true)">
+              <option value="">全部标签</option>
+              <option v-for="tag in tags" :key="tag" :value="tag">{{ tag }}</option>
+            </select>
+          </label>
+          <label class="top-filter">
+            <span>价格</span>
+            <select v-model="filters.price" @change="loadGames(true)">
+              <option value="">全部价格</option>
+              <option value="free">免费</option>
+              <option value="paid">付费</option>
+              <option value="discount">折扣中</option>
+            </select>
+          </label>
+          <label class="top-filter">
+            <span>好评率</span>
+            <select v-model.number="filters.min_rating" @change="loadGames(true)">
+              <option :value="0">不限</option>
+              <option :value="70">70%+</option>
+              <option :value="80">80%+</option>
+              <option :value="90">90%+</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section class="detail-page-view" v-if="page === 'detail' && selectedGame">
+        <button class="back-btn" type="button" @click="goHome">返回商店主页</button>
+        <article class="detail-hero">
+          <div class="detail-main-row">
+            <figure class="detail-media">
+              <img :src="assetUrl(selectedGame.cover_path)" :alt="selectedGame.name + ' 封面'">
+            </figure>
+            <section class="detail-info-panel">
+              <p class="eyebrow">Game Detail</p>
+              <h1>{{ selectedGame.name }}</h1>
+              <p class="description-text" :class="{ collapsed: isDescriptionLong && !descriptionExpanded }">
+                {{ descriptionText }}
+              </p>
+              <button
+                v-if="isDescriptionLong"
+                class="description-toggle"
+                type="button"
+                @click="toggleDescription"
+              >
+                {{ descriptionExpanded ? '收起简介' : '展开全部' }}
+              </button>
+              <div class="fact-grid">
+                <span>价格</span><strong>{{ priceText(selectedGame) }}</strong>
+                <span>评分</span><strong>{{ ratingText(selectedGame) }}</strong>
+                <span>发行日期</span><strong>{{ selectedGame.release_date || '未知' }}</strong>
+                <span>开发者</span><strong>{{ selectedGame.developers?.join(', ') || '未知' }}</strong>
+                <span>发行商</span><strong>{{ selectedGame.publishers?.join(', ') || '未知' }}</strong>
+              </div>
+              <div class="tag-list">
+                <span v-for="tag in selectedGame.tags" :key="tag">{{ tag }}</span>
+              </div>
+              <div class="action-row">
+                <button @click="rateGame(selectedGame, 5)">评分 5</button>
+                <button @click="purchaseGame(selectedGame)">购买</button>
+                <button class="secondary-btn" @click="loadRecommendations(selectedGame.appid)">相似推荐</button>
+              </div>
+            </section>
+          </div>
+        </article>
+
+        <section class="reviews-section">
+          <section class="section-heading">
+            <p class="eyebrow">Steam Reviews</p>
+            <h2>玩家评论</h2>
+          </section>
+          <div class="review-grid" v-if="selectedGame.reviews?.length">
+            <article
+              v-for="(review, index) in selectedGame.reviews"
+              :key="review.id || index"
+              class="review-card"
+              :class="{ negative: review.recommended === false }"
+            >
+              <div class="review-topline">
+                <strong>{{ review.recommended === false ? '不推荐' : '推荐' }}</strong>
+                <span>{{ formatReviewDate(review.timestamp || review.timestamp_created) }}</span>
+              </div>
+              <p>{{ review.text || review.review || '这条评论没有正文。' }}</p>
+              <small>{{ review.language || 'unknown' }} · 有用 {{ review.votes_up || 0 }}</small>
+            </article>
+          </div>
+          <p class="empty-reviews" v-else>暂无玩家评论。</p>
+        </section>
+
+        <section class="section-heading">
+          <p class="eyebrow">After Viewing</p>
+          <h2>根据当前游戏生成的相似推荐</h2>
+        </section>
+        <div class="recommend-grid">
+          <button v-for="game in recommendations" :key="game.appid" @click="openDetail(game)" class="mini-card">
+            <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
+            <span>{{ game.name }}</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="home-page" v-if="page === 'home'">
+        <main class="layout">
+          <section class="content">
+            <section class="hero-panel">
+              <div>
+                <p class="eyebrow">Game Hall</p>
+                <h2>游戏大厅</h2>
+                <p>当前用户：{{ user.user_id }}。进入详情页后会记录停留时间，返回主页时刷新个人推荐。</p>
+              </div>
+              <div class="metric-row">
+                <article><span>当前列表</span><strong>{{ total }}</strong></article>
+                <article><span>个人推荐</span><strong>{{ personalRecommendations.length }}</strong></article>
+                <article><span>Steam 库</span><strong>{{ steamLibrary.game_count || 0 }}</strong></article>
+                <article><span>待上报事件</span><strong>{{ eventQueue.length }}</strong></article>
+              </div>
+            </section>
+            <p class="home-error" v-if="homeError">{{ homeError }}</p>
+
+            <div class="home-columns">
+              <div class="home-main">
+                <section class="section-heading deals-heading">
+                  <p class="eyebrow deals-eyebrow">⚡ 限时特惠</p>
+                  <h2>限时折扣</h2>
+                </section>
+                <div class="deals-strip">
+                  <article v-for="game in discountGames" :key="game.appid" class="deal-card" @click="openDetail(game)">
+                    <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
+                    <div>
+                      <span class="discount-badge" v-if="game.price?.discount_percent">-{{ game.price.discount_percent }}%</span>
+                      <strong>{{ priceText(game) }}</strong>
+                    </div>
+                  </article>
+                </div>
+
+                <section class="section-heading" id="games">
+                  <p class="eyebrow">Browse</p>
+                  <h2>全部游戏</h2>
+                </section>
+                <div class="game-grid">
+                  <article v-for="game in safeGames" :key="game.appid" class="game-card" @click="openDetail(game)">
+                    <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
+                    <div>
+                      <h3>{{ game.name }}</h3>
+                      <p>{{ game.short_description }}</p>
+                      <div class="card-footer">
+                        <span>{{ priceText(game) }}</span>
+                        <strong>{{ ratingText(game) }}</strong>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+                <div class="pager">
+                  <button type="button" @click="previousPage" :disabled="currentPage === 1">上一页</button>
+                  <span>第 {{ currentPage }} / {{ totalPages }} 页</span>
+                  <button type="button" @click="nextPage" :disabled="currentPage >= totalPages">下一页</button>
+                </div>
+              </div>
+
+              <aside class="home-sidebar">
+                <section class="section-heading" id="recommend">
+                  <p class="eyebrow">For You</p>
+                  <h2>猜你喜欢</h2>
+                </section>
+                <div class="recommend-sidebar-list">
+                  <button v-for="game in personalRecommendations" :key="game.appid" @click="openDetail(game)" class="mini-card">
+                    <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
+                    <span>{{ game.name }}</span>
+                  </button>
+                </div>
+              </aside>
+            </div>
+          </section>
+        </main>
+      </section>
+
+      <section class="library-page" id="library" v-if="page === 'library'">
+        <main class="library-shell">
+          <section class="library-hero">
+            <div>
+              <p class="eyebrow">Steam Library</p>
+              <h1>我的 Steam 游戏库</h1>
+              <p>{{ steamSyncMessage }}</p>
+            </div>
+            <div class="library-toolbar">
+              <label class="steam-key-row">
+                <span>Steam Web API Key</span>
+                <input
+                  v-model="steamKeyDraft"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="首次输入后会自动保存"
+                >
+              </label>
+              <button type="button" @click="submitSteamApiKey" :disabled="steamSyncing">
+                {{ steamSyncing ? '同步中...' : '同步库和时长' }}
+              </button>
+            </div>
+          </section>
+
+          <section class="library-stats">
+            <article><span>库内游戏</span><strong>{{ steamLibrary.game_count || 0 }}</strong></article>
+            <article><span>本地匹配</span><strong>{{ steamLibrary.matched_count || 0 }}</strong></article>
+            <article><span>总时长</span><strong>{{ steamLibrary.total_playtime_hours || 0 }} h</strong></article>
+          </section>
+
+          <section class="library-empty" v-if="!safeSteamLibraryItems.length">
+            <h2>{{ user.auth_provider === 'steam' ? '等待同步你的 Steam 库' : '请先使用 Steam 账号登录' }}</h2>
+            <p>首次 Steam 登录时输入一次 Steam Web API Key，后续登录会自动复用并同步库内游戏和游玩时长。</p>
+          </section>
+
+          <section class="library-game-list" v-else>
+            <button
+              v-for="game in safeSteamLibraryItems"
+              :key="game.appid"
+              class="library-game-row"
+              type="button"
+              @click="game.matched_local_data ? openDetail(game) : null"
+            >
+              <img v-if="game.cover_path" :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
+              <span v-else class="library-placeholder">Steam</span>
+              <strong>{{ game.name }}</strong>
+              <em>{{ game.playtime_hours }} h</em>
+            </button>
+          </section>
+        </main>
+      </section>
+
+      <section class="community-page" v-if="page === 'community'">
+        <main class="static-shell">
+          <section class="static-hero">
+            <p class="eyebrow">Community</p>
+            <h1>{{ community.title }}</h1>
+            <p>{{ community.subtitle }}</p>
+            <div class="action-row">
+              <button v-for="action in community.actions" :key="action" type="button">{{ action }}</button>
+            </div>
+          </section>
+          <section class="feature-grid">
+            <article v-for="section in community.sections" :key="section.title">
+              <h2>{{ section.title }}</h2>
+              <p>{{ section.text }}</p>
+            </article>
+          </section>
+        </main>
+      </section>
+
+      <section class="ai-analysis-page" id="analysis" v-if="page === 'ai-analysis'">
+        <main class="static-shell">
+          <section class="static-hero">
+            <p class="eyebrow">AI Analysis</p>
+            <h1>{{ aiAnalysis.title }}</h1>
+            <p>{{ aiAnalysis.subtitle }}</p>
+          </section>
+          <section class="feature-grid">
+            <article v-for="card in aiAnalysis.cards" :key="card.title">
+              <h2>{{ card.title }}</h2>
+              <p>{{ card.text }}</p>
+            </article>
+          </section>
+        </main>
+      </section>
+    </template>
+  </div>
+
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="community.js?v=20260624-community-ai"></script>
+  <script src="ai-analysis.js?v=20260624-community-ai"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "gsap": "https://cdn.jsdelivr.net/npm/gsap@3.12.5/+esm"
+      }
+    }
+  </script>
+  <script type="module" src="three-login.js?v=20260624-three-login"></script>
+  <script src="app.js?v=20260624-three-login"></script>
+</body>
+</html>

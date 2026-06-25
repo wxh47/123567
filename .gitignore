@@ -1,0 +1,8 @@
+.idea/
+__pycache__/
+*.pyc
+.pytest_cache/
+recommender_system/runtime/
+*.zip
+gitee_upload/
+gitee_upload_recommender_system.zip
