@@ -4,29 +4,53 @@
 
 ## 本地运行
 
+> 前端由后端统一托管，**不要**直接双击 `frontend/index.html`。
+
+### 1. 安装依赖
+
 ```bash
 cd recommender_system/backend
 python -m pip install -r requirements.txt
-set PUBLIC_BASE_URL=http://127.0.0.1:9000
+```
+
+### 2. 启动服务
+
+| 命令行 | 设置环境变量 |
+|--------|-------------|
+| CMD | `set PUBLIC_BASE_URL=http://127.0.0.1:9000` |
+| PowerShell | `$env:PUBLIC_BASE_URL="http://127.0.0.1:9000"` |
+| Git Bash / Linux / macOS | `export PUBLIC_BASE_URL=http://127.0.0.1:9000` |
+
+```bash
 python -m uvicorn main:app --reload --host 127.0.0.1 --port 9000
 ```
 
-PowerShell 可使用：
+### 3. 打开浏览器
 
-```powershell
-cd recommender_system\backend
-python -m pip install -r requirements.txt
-$env:PUBLIC_BASE_URL="http://127.0.0.1:9000"
-python -m uvicorn main:app --reload --host 127.0.0.1 --port 9000
 ```
-
-浏览器打开：
-
-```text
 http://127.0.0.1:9000/
 ```
 
-请从这个 FastAPI 地址打开页面，不要直接双击 `frontend/index.html`。后端会同时提供 `/api/...` 接口和 `/data/...` 封面图片静态资源。
+看到游戏大厅即启动成功。也可访问 `/health` 确认：`{"status":"ok","games":1000}`。
+
+### 常见报错
+
+**`pip` 异常退出（exit code 49）**
+Windows 上如果装了 Microsoft Store 版 Python（`Microsoft\WindowsApps\python.exe`），`pip` 会失败。改用 Python 官方版完整路径：
+```bash
+/c/Users/<用户名>/AppData/Local/Programs/Python/Python312/python.exe -m pip install -r requirements.txt
+/c/Users/<用户名>/AppData/Local/Programs/Python/Python312/python.exe -m uvicorn main:app --reload --host 127.0.0.1 --port 9000
+```
+或使用 Windows 的 `py -3.12` 代替 `python`。
+
+**`ModuleNotFoundError: No module named 'uvicorn'`**
+依赖未安装，先执行第 1 步。
+
+**端口 9000 被占用**
+换一个端口：`--port 9001`（记得同步修改 `PUBLIC_BASE_URL`）。
+
+**`python` 命令找不到**
+确保 Python 3.12+ 已安装并加入 PATH。不确定时用完整路径运行。
 
 ## Steam 真实账号登录与库同步
 

@@ -38,16 +38,18 @@ class GameRepository:
         price = price.strip()
 
         games = self._games
+
+        # ── 相关度评分搜索 ──
         if q:
-            games = [
-                game for game in games
-                if q in " ".join([
-                    str(game.get("name", "")),
-                    str(game.get("short_description", "")),
-                    " ".join(game.get("tags", [])),
-                    " ".join(game.get("developers", [])),
-                ]).lower()
-            ]
+            scored = []
+            for game in games:
+                score = self._score_game(game, q)
+                if score > 0:
+                    game_copy = game.copy()
+                    game_copy["_relevance_score"] = score
+                    scored.append(game_copy)
+            scored.sort(key=lambda g: g["_relevance_score"], reverse=True)
+            games = scored
 
         if tag:
             games = [game for game in games if tag in game.get("tags", [])]
@@ -67,6 +69,40 @@ class GameRepository:
 
         total = len(games)
         return {"total": total, "items": games[offset: offset + limit]}
+
+    @staticmethod
+    def _score_game(game: Dict[str, Any], query: str) -> int:
+        """计算游戏对搜索词的 relevant score，分数越高越相关。"""
+        score = 0
+
+        name = str(game.get("name", "")).lower()
+        description = str(game.get("short_description", "")).lower()
+        tags = [str(t).lower() for t in game.get("tags", [])]
+        developers = [str(d).lower() for d in game.get("developers", [])]
+
+        # 1. 标题权重（最高）
+        if query == name:
+            score += 100
+        elif query in name:
+            score += 50
+
+        # 2. 标签权重（中等，命中一个即加分）
+        for tag in tags:
+            if query in tag:
+                score += 20
+                break
+
+        # 3. 开发商权重（中等）
+        for dev in developers:
+            if query in dev:
+                score += 15
+                break
+
+        # 4. 简介词频权重（最低，按出现次数叠加）
+        if query in description:
+            score += description.count(query) * 5
+
+        return score
 
     def get_game(self, appid: int) -> Optional[Dict[str, Any]]:
         return self._by_id.get(int(appid))

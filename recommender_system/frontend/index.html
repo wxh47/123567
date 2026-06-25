@@ -131,7 +131,15 @@
         <div class="top-filters">
           <label class="top-filter search-filter">
             <span>搜索</span>
-            <input v-model="filters.q" @input="loadGames(true)" placeholder="游戏名、标签、开发商">
+            <div class="search-input-container">
+              <input v-model="filters.q" @keyup.enter="performSearch" placeholder="游戏名、标签、开发商">
+              <button class="search-icon-btn" type="button" @click="performSearch" aria-label="搜索">
+                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+              </button>
+            </div>
           </label>
           <label class="top-filter">
             <span>标签</span>
@@ -161,85 +169,11 @@
         </div>
       </section>
 
-      <section class="detail-page-view" v-if="page === 'detail' && selectedGame">
-        <button class="back-btn" type="button" @click="goHome">返回商店主页</button>
-        <article class="detail-hero">
-          <div class="detail-main-row">
-            <figure class="detail-media">
-              <img :src="assetUrl(selectedGame.cover_path)" :alt="selectedGame.name + ' 封面'">
-            </figure>
-            <section class="detail-info-panel">
-              <p class="eyebrow">Game Detail</p>
-              <h1>{{ selectedGame.name }}</h1>
-              <p class="description-text" :class="{ collapsed: isDescriptionLong && !descriptionExpanded }">
-                {{ descriptionText }}
-              </p>
-              <button
-                v-if="isDescriptionLong"
-                class="description-toggle"
-                type="button"
-                @click="toggleDescription"
-              >
-                {{ descriptionExpanded ? '收起简介' : '展开全部' }}
-              </button>
-              <div class="fact-grid">
-                <span>价格</span><strong>{{ priceText(selectedGame) }}</strong>
-                <span>评分</span><strong>{{ ratingText(selectedGame) }}</strong>
-                <span>发行日期</span><strong>{{ selectedGame.release_date || '未知' }}</strong>
-                <span>开发者</span><strong>{{ selectedGame.developers?.join(', ') || '未知' }}</strong>
-                <span>发行商</span><strong>{{ selectedGame.publishers?.join(', ') || '未知' }}</strong>
-              </div>
-              <div class="tag-list">
-                <span v-for="tag in selectedGame.tags" :key="tag">{{ tag }}</span>
-              </div>
-              <div class="action-row">
-                <button @click="rateGame(selectedGame, 5)">评分 5</button>
-                <button @click="purchaseGame(selectedGame)">购买</button>
-                <button class="secondary-btn" @click="loadRecommendations(selectedGame.appid)">相似推荐</button>
-              </div>
-            </section>
-          </div>
-        </article>
-
-        <section class="reviews-section">
-          <section class="section-heading">
-            <p class="eyebrow">Steam Reviews</p>
-            <h2>玩家评论</h2>
-          </section>
-          <div class="review-grid" v-if="selectedGame.reviews?.length">
-            <article
-              v-for="(review, index) in selectedGame.reviews"
-              :key="review.id || index"
-              class="review-card"
-              :class="{ negative: review.recommended === false }"
-            >
-              <div class="review-topline">
-                <strong>{{ review.recommended === false ? '不推荐' : '推荐' }}</strong>
-                <span>{{ formatReviewDate(review.timestamp || review.timestamp_created) }}</span>
-              </div>
-              <p>{{ review.text || review.review || '这条评论没有正文。' }}</p>
-              <small>{{ review.language || 'unknown' }} · 有用 {{ review.votes_up || 0 }}</small>
-            </article>
-          </div>
-          <p class="empty-reviews" v-else>暂无玩家评论。</p>
-        </section>
-
-        <section class="section-heading">
-          <p class="eyebrow">After Viewing</p>
-          <h2>根据当前游戏生成的相似推荐</h2>
-        </section>
-        <div class="recommend-grid">
-          <button v-for="game in recommendations" :key="game.appid" @click="openDetail(game)" class="mini-card">
-            <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
-            <span>{{ game.name }}</span>
-          </button>
-        </div>
-      </section>
 
       <section class="home-page" v-if="page === 'home'">
         <main class="layout">
           <section class="content">
-            <section class="hero-panel">
+            <section class="hero-panel" v-if="!searchMode">
               <div>
                 <p class="eyebrow">Game Hall</p>
                 <h2>游戏大厅</h2>
@@ -254,25 +188,32 @@
             </section>
             <p class="home-error" v-if="homeError">{{ homeError }}</p>
 
-            <div class="home-columns">
-              <div class="home-main">
-                <section class="section-heading deals-heading">
-                  <p class="eyebrow deals-eyebrow">⚡ 限时特惠</p>
-                  <h2>限时折扣</h2>
-                </section>
-                <div class="deals-strip">
-                  <article v-for="game in discountGames" :key="game.appid" class="deal-card" @click="openDetail(game)">
+            <section class="premium-discount-section" v-if="!searchMode">
+              <div class="section-header">
+                <h2 class="impact-title">⚡ 限时折扣 <span>SPECIAL OFFERS</span></h2>
+              </div>
+              <div class="marquee-viewport">
+                <div class="marquee-track">
+                  <article
+                    v-for="(game, idx) in marqueeDiscountGames"
+                    :key="game.appid + '-' + idx"
+                    class="premium-discount-card"
+                    @click="openDetail(game)"
+                  >
                     <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
-                    <div>
-                      <span class="discount-badge" v-if="game.price?.discount_percent">-{{ game.price.discount_percent }}%</span>
-                      <strong>{{ priceText(game) }}</strong>
-                    </div>
+                    <span class="discount-tag-large" v-if="game.price?.discount_percent">-{{ game.price.discount_percent }}%</span>
+                    <span class="discount-tag-large discount-tag-price" v-else>{{ priceText(game) }}</span>
                   </article>
                 </div>
+              </div>
+            </section>
+
+            <div class="home-columns">
+              <div class="home-main">
 
                 <section class="section-heading" id="games">
-                  <p class="eyebrow">Browse</p>
-                  <h2>全部游戏</h2>
+                  <p class="eyebrow">{{ searchMode ? 'Search Results' : 'Browse' }}</p>
+                  <h2>{{ searchMode ? `搜索结果: "${filters.q}"` : '全部游戏' }}</h2>
                 </section>
                 <div class="game-grid">
                   <article v-for="game in safeGames" :key="game.appid" class="game-card" @click="openDetail(game)">
@@ -294,7 +235,7 @@
                 </div>
               </div>
 
-              <aside class="home-sidebar">
+              <aside class="home-sidebar" v-if="!searchMode">
                 <section class="section-heading" id="recommend">
                   <p class="eyebrow">For You</p>
                   <h2>猜你喜欢</h2>
@@ -398,6 +339,85 @@
         </main>
       </section>
     </template>
+
+    <div class="modal-overlay" :class="{ show: showModal }" @click.self="closeModal">
+      <div class="modal-content-wrapper" v-if="selectedGame">
+        <div class="detail-page-view">
+          <button class="back-btn" type="button" @click="closeModal">返回商店主页</button>
+          <article class="detail-hero">
+            <div class="detail-main-row">
+              <figure class="detail-media">
+                <img :src="assetUrl(selectedGame.cover_path)" :alt="selectedGame.name + ' 封面'">
+              </figure>
+              <section class="detail-info-panel">
+                <p class="eyebrow">Game Detail</p>
+                <h1>{{ selectedGame.name }}</h1>
+                <p class="description-text" :class="{ collapsed: isDescriptionLong && !descriptionExpanded }">
+                  {{ descriptionText }}
+                </p>
+                <button
+                  v-if="isDescriptionLong"
+                  class="description-toggle"
+                  type="button"
+                  @click="toggleDescription"
+                >
+                  {{ descriptionExpanded ? '收起简介' : '展开全部' }}
+                </button>
+                <div class="fact-grid">
+                  <span>价格</span><strong>{{ priceText(selectedGame) }}</strong>
+                  <span>评分</span><strong>{{ ratingText(selectedGame) }}</strong>
+                  <span>发行日期</span><strong>{{ selectedGame.release_date || '未知' }}</strong>
+                  <span>开发者</span><strong>{{ selectedGame.developers?.join(', ') || '未知' }}</strong>
+                  <span>发行商</span><strong>{{ selectedGame.publishers?.join(', ') || '未知' }}</strong>
+                </div>
+                <div class="tag-list">
+                  <span v-for="tag in selectedGame.tags" :key="tag">{{ tag }}</span>
+                </div>
+                <div class="action-row">
+                  <button @click="rateGame(selectedGame, 5)">评分 5</button>
+                  <button @click="purchaseGame(selectedGame)">购买</button>
+                  <button class="secondary-btn" @click="loadRecommendations(selectedGame.appid)">相似推荐</button>
+                </div>
+              </section>
+            </div>
+          </article>
+
+          <section class="reviews-section">
+            <section class="section-heading">
+              <p class="eyebrow">Steam Reviews</p>
+              <h2>玩家评论</h2>
+            </section>
+            <div class="review-grid" v-if="selectedGame.reviews?.length">
+              <article
+                v-for="(review, index) in selectedGame.reviews"
+                :key="review.id || index"
+                class="review-card"
+                :class="{ negative: review.recommended === false }"
+              >
+                <div class="review-topline">
+                  <strong>{{ review.recommended === false ? '不推荐' : '推荐' }}</strong>
+                  <span>{{ formatReviewDate(review.timestamp || review.timestamp_created) }}</span>
+                </div>
+                <p>{{ review.text || review.review || '这条评论没有正文。' }}</p>
+                <small>{{ review.language || 'unknown' }} · 有用 {{ review.votes_up || 0 }}</small>
+              </article>
+            </div>
+            <p class="empty-reviews" v-else>暂无玩家评论。</p>
+          </section>
+
+          <section class="section-heading">
+            <p class="eyebrow">After Viewing</p>
+            <h2>根据当前游戏生成的相似推荐</h2>
+          </section>
+          <div class="recommend-grid">
+            <button v-for="game in recommendations" :key="game.appid" @click="openDetail(game)" class="mini-card">
+              <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
+              <span>{{ game.name }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>

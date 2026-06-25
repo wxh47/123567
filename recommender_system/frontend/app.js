@@ -38,6 +38,8 @@ Vue.createApp({
       hotTag: "",
       currentPage: 1,
       pageSize: 24,
+      searchMode: false,
+      showModal: false,
       filters: {
         q: "",
         tag: "",
@@ -59,6 +61,9 @@ Vue.createApp({
     window.addEventListener("beforeunload", () => {
       this.recordDetailStay();
       this.flushEvents();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.showModal) this.closeModal();
     });
   },
   computed: {
@@ -86,7 +91,10 @@ Vue.createApp({
     },
     discountGames() {
       const discounted = this.safeGames.filter((game) => Number(game.price?.discount_percent || 0) > 0);
-      return (discounted.length ? discounted : this.safeGames).slice(0, 4);
+      return (discounted.length ? discounted : this.safeGames).slice(0, 10);
+    },
+    marqueeDiscountGames() {
+      return [...this.discountGames, ...this.discountGames];
     },
     // hotRanking computed 已随"热门游戏排行"板块移除而注释
     // hotRanking() {
@@ -272,6 +280,21 @@ Vue.createApp({
       this.total = data.total;
       this.games = data.items;
     },
+    async performSearch() {
+      const keyword = this.filters.q.trim();
+      if (keyword) {
+        this.searchMode = true;
+      } else {
+        this.searchMode = false;
+        this.filters.q = "";
+      }
+      await this.loadGames(true);
+      if (this.searchMode) {
+        this.$nextTick(() => {
+          window.scrollTo({ top: document.querySelector("#games")?.offsetTop || 0, behavior: "smooth" });
+        });
+      }
+    },
     async loadHighScoreRecommendations() {
       const res = await fetch(`${API}/api/games?min_rating=90&limit=40&offset=0`);
       const data = await res.json();
@@ -279,7 +302,7 @@ Vue.createApp({
     },
     async loadRecommendations(appid = null) {
       if (!this.user.user_id) return;
-      const params = new URLSearchParams({ user_id: this.user.user_id, limit: 12 });
+      const params = new URLSearchParams({ user_id: this.user.user_id, limit: 15 });
       if (appid) params.set("appid", appid);
       const res = await fetch(`${API}/api/recommendations?${params.toString()}`);
       const data = await res.json();
@@ -340,11 +363,16 @@ Vue.createApp({
       const res = await fetch(`${API}/api/games/${game.appid}`);
       this.selectedGame = await res.json();
       this.descriptionExpanded = false;
-      this.page = "detail";
       this.detailStartedAt = Date.now();
+      this.showModal = true;
+      document.body.classList.add("modal-open");
       this.trackEvent("click", game.appid, { source: "card-detail" });
       await this.loadRecommendations(game.appid);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    closeModal() {
+      this.showModal = false;
+      document.body.classList.remove("modal-open");
+      this.recordDetailStay();
     },
     selectGame(game) {
       return this.openDetail(game);
@@ -352,10 +380,20 @@ Vue.createApp({
     async goHome() {
       this.recordDetailStay();
       this.page = "home";
+      this.searchMode = false;
+      this.filters.q = "";
       await this.flushEvents();
       await this.loadRecommendations();
       await this.loadGames(false);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      const savedPosition = sessionStorage.getItem("homeScrollPosition");
+      if (savedPosition) {
+        this.$nextTick(() => {
+          window.scrollTo({ top: parseInt(savedPosition), behavior: "instant" });
+          sessionStorage.removeItem("homeScrollPosition");
+        });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     },
     async openLibrary() {
       this.recordDetailStay();
