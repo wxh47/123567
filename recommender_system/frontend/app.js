@@ -23,9 +23,14 @@ Vue.createApp({
         total_playtime_hours: 0,
         items: [],
       },
+      libraryTab: "home",
       steamSyncing: false,
       steamSyncError: "",
       steamApiKey: "",
+      steamProfile: null,
+      showProfileModal: false,
+      profileLoading: false,
+      profileError: "",
       showSteamKeyModal: false,
       steamKeyDraft: "",
       pendingSteamSync: false,
@@ -78,6 +83,9 @@ Vue.createApp({
     },
     safeSteamLibraryItems() {
       return Array.isArray(this.steamLibrary?.items) ? this.steamLibrary.items : [];
+    },
+    profileDisplayName() {
+      return this.steamProfile?.personaname || this.user.user_id || "MONKEY";
     },
     personalRecommendations() {
       const synced = this.safeSteamLibraryItems.filter((game) => game.matched_local_data).slice(0, 12);
@@ -138,6 +146,8 @@ Vue.createApp({
         this.steamApiKey = this.steamApiKey || saved.steamApiKey || "";
         this.steamKeyDraft = this.steamApiKey;
         if (saved.steamLibrary?.items) this.steamLibrary = saved.steamLibrary;
+        if (saved.steamProfile) this.steamProfile = saved.steamProfile;
+        if (saved.libraryTab) this.libraryTab = saved.libraryTab;
         if (this.user.token) {
           this.page = saved.page === "library" ? "library" : "home";
           this.loadInitialHome();
@@ -154,6 +164,8 @@ Vue.createApp({
         user: this.user,
         steamApiKey: this.steamApiKey,
         steamLibrary: this.steamLibrary,
+        steamProfile: this.steamProfile,
+        libraryTab: this.libraryTab,
         page: this.page,
       }));
     },
@@ -165,6 +177,10 @@ Vue.createApp({
       this.clearSavedSession();
       this.user = { user_id: "", token: "", steam_id: "", auth_provider: "demo" };
       this.steamLibrary = { steam_id: "", game_count: 0, matched_count: 0, total_playtime_hours: 0, items: [] };
+      this.libraryTab = "home";
+      this.steamProfile = null;
+      this.showProfileModal = false;
+      this.profileError = "";
       this.recommendations = [];
       this.eventQueue = [];
       this.showSteamKeyModal = false;
@@ -223,6 +239,50 @@ Vue.createApp({
     cancelSteamKeyModal() {
       this.pendingSteamSync = false;
       this.showSteamKeyModal = false;
+    },
+    async openSteamProfile() {
+      this.showProfileModal = true;
+      this.profileError = "";
+      if (this.steamProfile) return;
+      if (this.user.auth_provider !== "steam") {
+        this.profileError = "请先使用 Steam 账号登录后查看个人资料。";
+        return;
+      }
+      this.profileLoading = true;
+      try {
+        const res = await fetch(`${API}/api/steam/profile`, {
+          method: "POST",
+          headers: this.authHeaders(),
+          body: JSON.stringify({ api_key: this.steamApiKey }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Steam 个人资料加载失败");
+        this.steamProfile = data;
+        this.saveSession();
+      } catch (error) {
+        this.profileError = error.message || "Steam 个人资料加载失败";
+      } finally {
+        this.profileLoading = false;
+      }
+    },
+    closeSteamProfile() {
+      this.showProfileModal = false;
+    },
+    profileStateText(state) {
+      const labels = ["离线", "在线", "忙碌", "离开", "打盹", "想交易", "想玩游戏"];
+      return labels[Number(state) || 0] || "未知";
+    },
+    visibilityText(value) {
+      const numeric = Number(value || 0);
+      if (numeric === 3) return "公开";
+      if (numeric === 1) return "私密";
+      return "未知";
+    },
+    formatSteamTime(timestamp) {
+      if (!timestamp) return "未知";
+      const date = new Date(Number(timestamp) * 1000);
+      if (Number.isNaN(date.getTime())) return "未知";
+      return date.toLocaleString("zh-CN", { hour12: false });
     },
     async login() {
       this.loginLoading = true;
@@ -331,6 +391,7 @@ Vue.createApp({
           throw new Error(detail);
         }
         this.steamLibrary = data;
+        this.libraryTab = "home";
         this.saveSession();
         this.trackEvent("steam_library_sync", 0, {
           game_count: data.game_count,
@@ -398,6 +459,7 @@ Vue.createApp({
     async openLibrary() {
       this.recordDetailStay();
       this.page = "library";
+      this.libraryTab = "home";
       this.saveSession();
       if (this.user.auth_provider !== "steam") {
         this.steamSyncError = "库同步需要先使用 Steam 账号登录。";
@@ -406,6 +468,10 @@ Vue.createApp({
       }
       await this.flushEvents();
       window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    setLibraryTab(tab) {
+      this.libraryTab = tab === "data" ? "data" : "home";
+      this.saveSession();
     },
     async goCommunity() {
       this.recordDetailStay();
@@ -479,6 +545,25 @@ Vue.createApp({
     ratingText(game) {
       const percent = game.rating?.positive_percent;
       return percent ? `${game.rating.summary} (${percent}%)` : game.rating?.summary || "暂无评分";
+    },
+    libraryTwoWeekHours(game) {
+      const minutes = Number(game.playtime_2weeks || 0);
+      const hours = Number(game.playtime_2weeks_hours ?? minutes / 60);
+      return Number.isFinite(hours) ? Math.round(hours * 10) / 10 : 0;
+    },
+    libraryAchievementText(game) {
+      const total = game.achievements_total;
+      const unlocked = game.achievements_unlocked;
+      if (total === null || total === undefined || Number(total) <= 0) return "-- / --";
+      return `${Number(unlocked || 0)} / ${Number(total)}`;
+    },
+    libraryInstallText(game) {
+      return game.installed ? "已安装" : "安装";
+    },
+    libraryPlaytimeBarStyle(game) {
+      const totalHours = Math.max(Number(game.playtime_hours || 0), 1);
+      const ratio = Math.min(totalHours / 240, 0.96);
+      return { width: `${Math.max(12, Math.min(96, ratio * 100))}%` };
     },
     assetUrl(path) {
       if (!path) return "";

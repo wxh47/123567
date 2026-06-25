@@ -19,6 +19,9 @@ class SteamOwnedGame(BaseModel):
     playtime_forever: int = 0
     playtime_hours: float = 0
     playtime_2weeks: int = 0
+    playtime_2weeks_hours: float = 0
+    achievements_unlocked: Optional[int] = None
+    achievements_total: Optional[int] = None
     matched_local_data: bool = False
     cover_path: Optional[str] = None
     short_description: Optional[str] = None
@@ -34,6 +37,10 @@ class SteamLibraryResponse(BaseModel):
 
 
 class SteamLibrarySyncRequest(BaseModel):
+    api_key: Optional[str] = None
+
+
+class SteamProfileRequest(BaseModel):
     api_key: Optional[str] = None
 
 

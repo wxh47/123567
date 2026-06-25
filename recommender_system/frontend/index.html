@@ -115,10 +115,39 @@
           <button class="icon-btn" type="button">🔊</button>
           <button class="icon-btn muted" type="button">🔔</button>
           <span class="avatar">🐵</span>
-          <span class="username">{{ user.user_id || 'MONKEY' }}</span>
+          <button class="profile-trigger" type="button" @click="openSteamProfile">
+            <img v-if="steamProfile?.avatar" :src="steamProfile.avatar" alt="">
+            <span v-else class="avatar">馃惖</span>
+            <span class="username">{{ profileDisplayName }}</span>
+          </button>
           <button class="logout-btn" type="button" @click="logout">退出登录</button>
         </div>
       </header>
+
+      <section class="profile-modal" v-if="showProfileModal" @click.self="closeSteamProfile">
+        <article class="profile-card">
+          <button class="profile-close" type="button" @click="closeSteamProfile" aria-label="关闭个人资料">×</button>
+          <div class="profile-loading" v-if="profileLoading">正在加载 Steam 个人资料...</div>
+          <div class="profile-error" v-else-if="profileError">{{ profileError }}</div>
+          <template v-else-if="steamProfile">
+            <div class="profile-head">
+              <img :src="steamProfile.avatarfull || steamProfile.avatarmedium || steamProfile.avatar" alt="">
+              <div>
+                <p class="eyebrow">Steam Profile</p>
+                <h2>{{ steamProfile.personaname }}</h2>
+                <span>{{ steamProfile.steamid }}</span>
+              </div>
+            </div>
+            <div class="profile-facts">
+              <span>在线状态</span><strong>{{ profileStateText(steamProfile.personastate) }}</strong>
+              <span>资料可见性</span><strong>{{ visibilityText(steamProfile.communityvisibilitystate) }}</strong>
+              <span>最后离线</span><strong>{{ formatSteamTime(steamProfile.lastlogoff) }}</strong>
+              <span>地区</span><strong>{{ steamProfile.loccountrycode || '未知' }}</strong>
+            </div>
+            <a class="profile-link-btn" :href="steamProfile.profileurl" target="_blank" rel="noreferrer">打开 Steam 主页</a>
+          </template>
+        </article>
+      </section>
 
       <nav class="steam-nav">
         <a class="steam-brand" :class="{ active: navActive === 'store' }" href="#" @click.prevent="goHome">商店</a>
@@ -276,18 +305,78 @@
             </div>
           </section>
 
-          <section class="library-stats">
+          <nav class="library-subnav" aria-label="库页面">
+            <button type="button" :class="{ active: libraryTab === 'home' }" @click="setLibraryTab('home')">主页</button>
+            <button type="button" :class="{ active: libraryTab === 'data' }" @click="setLibraryTab('data')">数据</button>
+          </nav>
+
+          <section class="library-home-grid" v-if="libraryTab === 'home' && safeSteamLibraryItems.length">
+            <article
+              v-for="game in safeSteamLibraryItems"
+              :key="'library-home-' + game.appid"
+              class="library-home-card"
+              @click="game.matched_local_data ? openDetail(game) : null"
+            >
+              <figure class="library-poster-wrap">
+                <img v-if="game.cover_path" :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
+                <span v-else class="library-placeholder">Steam</span>
+                <span v-if="game.dlc_count" class="library-dlc-badge">{{ game.dlc_count }} 附加内容</span>
+              </figure>
+              <div class="library-home-meta">
+                <h2>{{ game.name }}</h2>
+                <button class="library-more-btn" type="button" @click.stop>...</button>
+                <p>{{ libraryAchievementText(game).replace(' / ', '/') }} 个成就</p>
+                <span class="library-install-state">↧ {{ libraryInstallText(game) }}</span>
+              </div>
+            </article>
+          </section>
+
+          <section class="library-home-empty" v-if="libraryTab === 'home' && !safeSteamLibraryItems.length">
+            <h2>{{ user.auth_provider === 'steam' ? '还没有同步到游戏' : '请先使用 Steam 账号登录' }}</h2>
+            <p>在上方输入 Steam Web API Key 后点击同步，库主页会显示你的游戏封面网格，数据页会显示时长和成就。</p>
+            <button type="button" @click="submitSteamApiKey" :disabled="steamSyncing">
+              {{ steamSyncing ? '同步中...' : '同步库和时长' }}
+            </button>
+          </section>
+
+          <section class="library-stats" v-if="libraryTab === 'data'">
             <article><span>库内游戏</span><strong>{{ steamLibrary.game_count || 0 }}</strong></article>
             <article><span>本地匹配</span><strong>{{ steamLibrary.matched_count || 0 }}</strong></article>
             <article><span>总时长</span><strong>{{ steamLibrary.total_playtime_hours || 0 }} h</strong></article>
           </section>
 
-          <section class="library-empty" v-if="!safeSteamLibraryItems.length">
+          <section class="library-empty" v-if="libraryTab === 'data' && !safeSteamLibraryItems.length">
             <h2>{{ user.auth_provider === 'steam' ? '等待同步你的 Steam 库' : '请先使用 Steam 账号登录' }}</h2>
             <p>首次 Steam 登录时输入一次 Steam Web API Key，后续登录会自动复用并同步库内游戏和游玩时长。</p>
           </section>
 
-          <section class="library-game-list" v-else>
+          <section class="library-game-list" v-if="libraryTab === 'data' && safeSteamLibraryItems.length">
+            <button
+              v-for="game in safeSteamLibraryItems"
+              :key="game.appid"
+              class="library-game-row"
+              type="button"
+              @click="game.matched_local_data ? openDetail(game) : null"
+            >
+              <span class="library-cover-frame">
+                <img v-if="game.cover_path" :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
+                <span v-else class="library-placeholder">Steam</span>
+              </span>
+              <span class="library-game-info">
+                <strong>{{ game.name }}</strong>
+                <span class="library-playtime-row">
+                  <em>{{ game.playtime_hours }}h</em>
+                  <span>{{ libraryTwoWeekHours(game) }}h</span>
+                </span>
+                <span class="library-playtime-track">
+                  <span class="library-playtime-bar" :style="libraryPlaytimeBarStyle(game)"></span>
+                </span>
+              </span>
+              <span class="library-achievements">{{ libraryAchievementText(game) }}</span>
+            </button>
+          </section>
+
+          <section class="library-game-list library-game-list-legacy" v-if="false">
             <button
               v-for="game in safeSteamLibraryItems"
               :key="game.appid"

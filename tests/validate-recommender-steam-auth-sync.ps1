@@ -11,7 +11,7 @@ $js = Get-Content (Join-Path $project 'frontend\app.js') -Raw -Encoding UTF8
 $css = Get-Content (Join-Path $project 'frontend\styles.css') -Raw -Encoding UTF8
 $readme = Get-Content (Join-Path $project 'README.md') -Raw -Encoding UTF8
 
-foreach ($needle in @('/api/auth/steam/login', '/api/auth/steam/callback', '/api/steam/library/sync', 'RedirectResponse', 'SteamService')) {
+foreach ($needle in @('/api/auth/steam/login', '/api/auth/steam/callback', '/api/steam/library/sync', '/api/steam/profile', 'RedirectResponse', 'SteamService')) {
     if (-not $backend.Contains($needle)) {
         throw "Backend missing Steam integration marker: $needle"
     }
@@ -29,7 +29,25 @@ foreach ($needle in @('build_openid_redirect_url', 'verify_openid_response', 'sy
     }
 }
 
-foreach ($needle in @('merge_owned_games', 'playtime_forever')) {
+foreach ($needle in @('STEAM_PLAYER_ACHIEVEMENTS_URL', 'GetPlayerAchievements', 'sync_player_achievements', 'achievements_unlocked', 'achievements_total')) {
+    if (-not $steamService.Contains($needle) -and -not $repo.Contains($needle) -and -not $schemas.Contains($needle)) {
+        throw "Steam achievement sync missing marker: $needle"
+    }
+}
+
+foreach ($needle in @('max_games: int = 25', 'appids[:max_games]', 'timeout=3')) {
+    if (-not $steamService.Contains($needle)) {
+        throw "Steam achievement sync should be bounded so library sync does not hang: $needle"
+    }
+}
+
+foreach ($needle in @('STEAM_PLAYER_SUMMARIES_URL', 'GetPlayerSummaries', 'get_player_summary', 'personaname', 'avatarfull', 'profileurl')) {
+    if (-not $steamService.Contains($needle) -and -not $backend.Contains($needle) -and -not $schemas.Contains($needle)) {
+        throw "Steam profile sync missing marker: $needle"
+    }
+}
+
+foreach ($needle in @('merge_owned_games', 'playtime_forever', 'achievements_by_appid')) {
     if (-not $repo.Contains($needle)) {
         throw "Repository missing Steam library merge logic: $needle"
     }
@@ -38,6 +56,12 @@ foreach ($needle in @('merge_owned_games', 'playtime_forever')) {
 foreach ($needle in @('steam-login-btn', 'syncSteamLibrary', 'library-page', 'steamLibrary')) {
     if (-not $html.Contains($needle) -and -not $js.Contains($needle)) {
         throw "Frontend missing Steam sync marker: $needle"
+    }
+}
+
+foreach ($needle in @('profile-trigger', 'profile-modal', 'openSteamProfile', 'closeSteamProfile', 'steamProfile', 'profileLoading', 'profileError')) {
+    if (-not $html.Contains($needle) -and -not $js.Contains($needle)) {
+        throw "Frontend missing Steam profile marker: $needle"
     }
 }
 

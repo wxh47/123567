@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from repositories.game_repository import get_game_repository
-from schemas import EventBatch, LoginRequest, LoginResponse, PurchaseRequest, PurchaseResponse, RecommendationResponse, SteamLibraryResponse, SteamLibrarySyncRequest
+from schemas import EventBatch, LoginRequest, LoginResponse, PurchaseRequest, PurchaseResponse, RecommendationResponse, SteamLibraryResponse, SteamLibrarySyncRequest, SteamProfileRequest
 from services.event_pipeline import EventPipeline
 from services.recommendation_service import RecommendationService
 from services.steam_service import SteamService
@@ -97,7 +97,13 @@ def sync_steam_library(payload: SteamLibrarySyncRequest, authorization: Optional
 
     steam_id = token.removeprefix("steam-token-")
     raw = steam.sync_owned_games(steam_id, api_key_override=(payload.api_key or "").strip())
-    items = repo.merge_owned_games(raw["owned_games"])
+    owned_appids = [int(game.get("appid") or 0) for game in raw["owned_games"] if game.get("appid")]
+    achievements_by_appid = steam.sync_player_achievements(
+        steam_id,
+        owned_appids,
+        api_key_override=(payload.api_key or "").strip(),
+    )
+    items = repo.merge_owned_games(raw["owned_games"], achievements_by_appid=achievements_by_appid)
     matched = [item for item in items if item.get("matched_local_data")]
     total_playtime_hours = round(sum(item.get("playtime_forever", 0) for item in items) / 60, 1)
 
@@ -109,6 +115,8 @@ def sync_steam_library(payload: SteamLibrarySyncRequest, authorization: Optional
             "value": item.get("playtime_hours", 0),
             "payload": {
                 "playtime_forever": item.get("playtime_forever", 0),
+                "achievements_unlocked": item.get("achievements_unlocked"),
+                "achievements_total": item.get("achievements_total"),
                 "matched_local_data": item.get("matched_local_data", False),
             },
         }
@@ -122,6 +130,29 @@ def sync_steam_library(payload: SteamLibrarySyncRequest, authorization: Optional
         total_playtime_hours=total_playtime_hours,
         items=items,
     )
+
+
+@app.post("/api/steam/profile")
+def get_steam_profile(payload: SteamProfileRequest, authorization: Optional[str] = Header(default=None)):
+    token = require_token(authorization)
+    if not token.startswith("steam-token-"):
+        raise HTTPException(status_code=403, detail="Steam login is required before loading your profile")
+
+    steam_id = token.removeprefix("steam-token-")
+    profile = steam.get_player_summary(steam_id, api_key_override=(payload.api_key or "").strip())
+    return {
+        "steamid": profile.get("steamid") or steam_id,
+        "personaname": profile.get("personaname") or f"steam_{steam_id}",
+        "profileurl": profile.get("profileurl") or "",
+        "avatar": profile.get("avatar") or "",
+        "avatarmedium": profile.get("avatarmedium") or "",
+        "avatarfull": profile.get("avatarfull") or "",
+        "personastate": int(profile.get("personastate") or 0),
+        "communityvisibilitystate": int(profile.get("communityvisibilitystate") or 0),
+        "lastlogoff": profile.get("lastlogoff"),
+        "realname": profile.get("realname") or "",
+        "loccountrycode": profile.get("loccountrycode") or "",
+    }
 
 
 @app.get("/api/games/{appid}")

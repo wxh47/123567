@@ -107,12 +107,18 @@ class GameRepository:
     def get_game(self, appid: int) -> Optional[Dict[str, Any]]:
         return self._by_id.get(int(appid))
 
-    def merge_owned_games(self, owned_games: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def merge_owned_games(
+        self,
+        owned_games: List[Dict[str, Any]],
+        achievements_by_appid: Optional[Dict[int, Dict[str, int]]] = None,
+    ) -> List[Dict[str, Any]]:
+        achievements_by_appid = achievements_by_appid or {}
         merged = []
         for owned in owned_games:
             appid = int(owned.get("appid") or 0)
             local = self._by_id.get(appid, {})
             playtime_forever = int(owned.get("playtime_forever") or 0)
+            achievements = achievements_by_appid.get(appid, {})
             item = {
                 **local,
                 "appid": appid,
@@ -121,6 +127,9 @@ class GameRepository:
                 "playtime_forever": playtime_forever,
                 "playtime_hours": round(playtime_forever / 60, 1),
                 "playtime_2weeks": int(owned.get("playtime_2weeks") or 0),
+                "playtime_2weeks_hours": round(int(owned.get("playtime_2weeks") or 0) / 60, 1),
+                "achievements_unlocked": achievements.get("achievements_unlocked"),
+                "achievements_total": achievements.get("achievements_total"),
                 "matched_local_data": bool(local),
             }
             merged.append(item)
