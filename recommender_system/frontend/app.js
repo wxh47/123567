@@ -9,6 +9,7 @@ Vue.createApp({
       username: "monkey",
       community: window.COMMUNITY_CONFIG || { title: "社区", subtitle: "", sections: [], actions: [] },
       aiAnalysis: window.AI_ANALYSIS_CONFIG || { navLabel: "AI分析", title: "AI分析", subtitle: "", cards: [] },
+      preferredCollapsed: false,
       user: { user_id: "", token: "", steam_id: "", auth_provider: "demo" },
       loginLoading: false,
       loginError: "",
@@ -208,6 +209,16 @@ Vue.createApp({
       if (this.page === "ai-analysis") return "ai-analysis";
       if (this.page === "home" || this.page === "detail") return "store";
       return "";
+    },
+    myRecommendations() {
+      if (!this.aiAnalysis?.recommendedGames?.length) return [];
+      const dismissed = this.getDismissedGames();
+      return this.aiAnalysis.recommendedGames.filter(g => !dismissed.has(String(g.appid)));
+    },
+    visiblePreferredGames() {
+      if (!this.aiAnalysis?.preferredGames?.length) return [];
+      const dismissed = this.getDismissedPreferred();
+      return this.aiAnalysis.preferredGames.filter(g => !dismissed.has(String(g.appid)));
     },
   },
   methods: {
@@ -699,7 +710,64 @@ Vue.createApp({
     goAiAnalysis() {
       this.recordDetailStay();
       this.page = "ai-analysis";
+      window.loadAiAnalysisData(this.user.user_id || "guest").then(data => {
+        if (data) Object.assign(this.aiAnalysis, data);
+      });
       window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    openAnalysisGame(game) {
+      this.openDetail(game);
+    },
+    getDismissedGames() {
+      try {
+        const raw = localStorage.getItem("steam_analysis_dismissed");
+        return new Set(raw ? JSON.parse(raw) : []);
+      } catch { return new Set(); }
+    },
+    saveDismissedGames(set) {
+      localStorage.setItem("steam_analysis_dismissed", JSON.stringify([...set]));
+    },
+    dismissRecommendation(game) {
+      const dismissed = this.getDismissedGames();
+      dismissed.add(String(game.appid));
+      this.saveDismissedGames(dismissed);
+      this.aiAnalysis.recommendedGames = [...this.aiAnalysis.recommendedGames];
+    },
+    getDismissedPreferred() {
+      try {
+        const raw = localStorage.getItem("steam_analysis_dismissed_preferred");
+        return new Set(raw ? JSON.parse(raw) : []);
+      } catch { return new Set(); }
+    },
+    saveDismissedPreferred(set) {
+      localStorage.setItem("steam_analysis_dismissed_preferred", JSON.stringify([...set]));
+    },
+    dismissPreferred(game) {
+      const dismissed = this.getDismissedPreferred();
+      dismissed.add(String(game.appid));
+      this.saveDismissedPreferred(dismissed);
+      this.refreshAnalysisData();
+    },
+    resetPreferredGames() {
+      if (!confirm("确定要重置所有偏好吗？这将清除你的所有交互数据并重新开始。")) return;
+      // 清除后端事件数据
+      fetch(`/api/analysis/reset?user_id=${encodeURIComponent(this.user.user_id || "guest")}`, { method: "POST", signal: AbortSignal.timeout(5000) })
+        .catch(() => {});
+      // 清除前端 localStorage
+      this.saveDismissedPreferred(new Set());
+      this.saveDismissedGames(new Set());
+      localStorage.removeItem("steam_analysis_dismissed");
+      localStorage.removeItem("steam_analysis_dismissed_preferred");
+      // 刷新全部数据
+      this.refreshAnalysisData();
+    },
+    togglePreferredCollapse() {
+      this.preferredCollapsed = !this.preferredCollapsed;
+    },
+    refreshAnalysisData() {
+      window.loadAiAnalysisData(this.user.user_id || "guest").then(data => {
+        if (data) Object.assign(this.aiAnalysis, data);
+      });
     },
     rateGame(game, rating) {
       this.trackEvent("rating", game.appid, { rating }, rating);

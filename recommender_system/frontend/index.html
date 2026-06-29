@@ -441,6 +441,62 @@
               <p>{{ card.text }}</p>
             </article>
           </section>
+
+          <!-- AI分析：我偏好的游戏（可折叠） -->
+          <section class="section-heading" v-if="aiAnalysis.preferredGames?.length">
+            <p class="eyebrow">My Preferred Games</p>
+            <div class="section-heading-row">
+              <h2>我偏好的游戏</h2>
+              <button class="collapse-btn" type="button" @click="togglePreferredCollapse">
+                {{ preferredCollapsed ? '展开 ▼' : '折叠 ▲' }}
+              </button>
+            </div>
+            <p class="section-subtitle">以下是你交互过的游戏，可取消偏好或重置全部。</p>
+          </section>
+          <div v-show="!preferredCollapsed" v-if="aiAnalysis.preferredGames?.length">
+            <div class="preferred-controls">
+              <button class="reset-btn" type="button" @click="resetPreferredGames">🔄 重置偏好</button>
+            </div>
+            <div class="recommend-grid" v-if="visiblePreferredGames.length">
+              <div v-for="game in visiblePreferredGames" :key="game.appid" class="preferred-card">
+                <button class="mini-card" type="button" @click="openAnalysisGame(game)">
+                  <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'" loading="lazy">
+                  <span>{{ game.name }}</span>
+                </button>
+                <button class="dismiss-btn" type="button" @click="dismissPreferred(game)" title="取消偏好">
+                  ✕ 取消偏好
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- AI分析：可视化偏好 -->
+          <section class="section-heading" v-if="aiAnalysis.prefChart?.length">
+            <p class="eyebrow">Preference Chart</p>
+            <h2>偏好可视化分析</h2>
+          </section>
+          <div class="pref-chart" v-if="aiAnalysis.prefChart?.length">
+            <div class="chart-bar-row" v-for="item in aiAnalysis.prefChart" :key="item.tag">
+              <span class="chart-label">{{ item.tag }}</span>
+              <span class="chart-track">
+                <span class="chart-fill" :style="{ width: item.pct + '%' }"></span>
+              </span>
+              <span class="chart-value">{{ item.pct }}%</span>
+            </div>
+          </div>
+
+          <!-- AI分析：我的推荐（纯网格） -->
+          <section class="section-heading" v-if="aiAnalysis.recommendedGames?.length">
+            <p class="eyebrow">Profile Match</p>
+            <h2>根据偏好为你推荐</h2>
+          </section>
+          <div class="recommend-grid" v-if="aiAnalysis.recommendedGames?.length">
+            <button v-for="game in aiAnalysis.recommendedGames" :key="game.appid"
+              class="mini-card" type="button" @click="openAnalysisGame(game)">
+              <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'" loading="lazy">
+              <span>{{ game.name }}</span>
+            </button>
+          </div>
         </main>
       </section>
     </template>

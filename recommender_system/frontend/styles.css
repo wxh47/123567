@@ -1465,6 +1465,124 @@ button {
 .card-footer span { color: var(--green); }
 .card-footer strong { color: var(--blue); }
 .load-more { width: 100%; }
+
+/* ---- AI 分析：我偏好的游戏 ---- */
+.dismiss-btn {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  border: 1px solid rgba(255,80,80,0.2);
+  border-radius: 4px;
+  background: rgba(255,80,80,0.06);
+  color: #ff6b6b;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.dismiss-btn:hover {
+  background: rgba(255,80,80,0.15);
+  border-color: rgba(255,80,80,0.4);
+}
+.section-subtitle {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+.preferred-controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.section-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.section-heading-row h2 {
+  margin: 0;
+}
+.collapse-btn {
+  min-height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(255,255,255,0.04);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0 10px;
+  transition: all 0.15s;
+}
+.collapse-btn:hover {
+  background: rgba(255,255,255,0.08);
+  color: var(--text);
+}
+.reset-btn {
+  min-height: 34px;
+  border: 1px solid rgba(102,192,244,0.25);
+  border-radius: 6px;
+  background: rgba(26,159,255,0.06);
+  color: #66c0f4;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0 16px;
+  transition: all 0.15s;
+}
+.reset-btn:hover {
+  background: rgba(26,159,255,0.15);
+  border-color: #66c0f4;
+}
+.preferred-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.preferred-card .mini-card {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.preferred-card .mini-card img {
+  width: 100%;
+  aspect-ratio: 16/7;
+  object-fit: cover;
+}
+.pref-chart {
+  display: grid;
+  gap: 8px;
+  padding: 18px 0;
+}
+.chart-bar-row {
+  display: grid;
+  grid-template-columns: 100px 1fr 50px;
+  align-items: center;
+  gap: 10px;
+}
+.chart-label {
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-track {
+  height: 20px;
+  border-radius: 4px;
+  background: rgba(255,255,255,0.06);
+  overflow: hidden;
+}
+.chart-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #1a9fff, #66c0f4);
+  transition: width 0.6s ease;
+}
+.chart-value {
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .pager {
   display: flex;
   align-items: center;

@@ -13,6 +13,7 @@ from schemas import EventBatch, LoginRequest, LoginResponse, PurchaseRequest, Pu
 from services.event_pipeline import EventPipeline
 from services.recommendation_service import RecommendationService
 from services.steam_service import SteamService
+from services.user_analysis import UserAnalysis
 
 
 app = FastAPI(title="Steam Game Recommendation API")
@@ -38,6 +39,7 @@ repo = get_game_repository()
 events = EventPipeline()
 recommendations = RecommendationService(repo, events)
 steam = SteamService()
+analysis = UserAnalysis(repo, events)
 FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
@@ -183,6 +185,41 @@ def purchase(payload: PurchaseRequest, authorization: Optional[str] = Header(def
     order_id = f"order-{uuid.uuid4().hex[:12]}"
     events.publish_batch([{"user_id": payload.user_id, "appid": payload.appid, "event_type": "purchase", "payload": {"order_id": order_id}}])
     return PurchaseResponse(order_id=order_id, status="paid")
+
+
+# ---------------------------------------------------------------------------
+# AI Analysis API
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/analysis/profile")
+def get_analysis_profile(user_id: str = "guest", exclude_appids: str = ""):
+    """用户偏好画像（支持排除已取消偏好的游戏）"""
+    return analysis.profile(user_id, exclude_appids=exclude_appids)
+
+
+@app.get("/api/analysis/explain")
+def get_analysis_explain(user_id: str = "guest", appid: int = Query(..., description="游戏appid")):
+    """推荐原因解释"""
+    return analysis.explain(user_id, appid)
+
+
+@app.get("/api/analysis/recommend")
+def get_analysis_recommend(user_id: str = "guest", limit: int = Query(default=8, ge=1, le=20), exclude_appids: str = ""):
+    """根据用户偏好画像推荐游戏（支持排除已取消偏好的游戏）"""
+    return {"user_id": user_id, "items": analysis.recommend_by_profile(user_id, limit, exclude_appids=exclude_appids)}
+
+
+@app.get("/api/analysis/preferred")
+def get_analysis_preferred(user_id: str = "guest", limit: int = Query(default=20, ge=1, le=50), exclude_appids: str = ""):
+    """用户交互过的游戏列表（支持排除已取消偏好的游戏）"""
+    return {"user_id": user_id, "items": analysis.preferred_games(user_id, limit, exclude_appids=exclude_appids)}
+
+
+@app.post("/api/analysis/reset")
+def reset_analysis(user_id: str = "guest"):
+    """重置用户所有偏好数据"""
+    return analysis.reset_preferences(user_id)
 
 
 app.mount("/data", StaticFiles(directory=str(DATA_DIR)), name="data")

@@ -39,3 +39,23 @@ class EventPipeline:
                 if event.get("user_id") == user_id:
                     events.append(event)
         return events[-limit:]
+
+    def clear_user_events(self, user_id: str) -> int:
+        """清除指定用户的所有事件，返回清除条数"""
+        if not EVENT_LOG.exists():
+            return 0
+        kept = []
+        removed = 0
+        with EVENT_LOG.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    event = json.loads(line)
+                    if event.get("user_id") == user_id:
+                        removed += 1
+                        continue
+                except json.JSONDecodeError:
+                    pass
+                kept.append(line)
+        with EVENT_LOG.open("w", encoding="utf-8") as handle:
+            handle.writelines(kept)
+        return removed
