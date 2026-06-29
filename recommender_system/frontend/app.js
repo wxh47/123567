@@ -26,6 +26,7 @@ Vue.createApp({
       libraryTab: "home",
       steamSyncing: false,
       steamSyncError: "",
+      steamSyncSuccess: "",
       steamApiKey: "",
       steamProfile: null,
       showProfileModal: false,
@@ -170,6 +171,7 @@ Vue.createApp({
     },
     steamSyncMessage() {
       if (this.steamSyncError) return this.steamSyncError;
+      if (this.steamSyncSuccess) return this.steamSyncSuccess;
       if (!this.safeSteamLibraryItems.length) return "登录 Steam 后可同步你的游戏库、总游玩时长和每款游戏的时长。";
       return `已同步 ${this.steamLibrary.game_count} 款游戏，其中 ${this.steamLibrary.matched_count} 款匹配到本地爬取详情。`;
     },
@@ -222,9 +224,13 @@ Vue.createApp({
         if (saved.steamLibrary?.items) this.steamLibrary = saved.steamLibrary;
         if (saved.steamProfile) this.steamProfile = saved.steamProfile;
         if (saved.libraryTab) this.libraryTab = saved.libraryTab;
+        if (saved.steamSyncSuccess) this.steamSyncSuccess = saved.steamSyncSuccess;
         if (this.user.token) {
           this.page = saved.page === "library" ? "library" : "home";
           this.loadInitialHome();
+          if (this.page === "library") {
+            setTimeout(() => this.promptSteamKeyForLibraryEntry(), 0);
+          }
         }
       } catch (error) {
         this.clearSavedSession();
@@ -239,6 +245,7 @@ Vue.createApp({
         steamApiKey: this.steamApiKey,
         steamLibrary: this.steamLibrary,
         steamProfile: this.steamProfile,
+        steamSyncSuccess: this.steamSyncSuccess,
         libraryTab: this.libraryTab,
         page: this.page,
       }));
@@ -255,6 +262,7 @@ Vue.createApp({
       this.steamProfile = null;
       this.showProfileModal = false;
       this.profileError = "";
+      this.steamSyncSuccess = "";
       this.recommendations = [];
       this.eventQueue = [];
       this.showSteamKeyModal = false;
@@ -284,17 +292,22 @@ Vue.createApp({
       await this.loadInitialHome();
       this.page = "home";
       this.saveSession();
-      await this.syncSteamLibraryAfterSteamLogin();
     },
-    async syncSteamLibraryAfterSteamLogin() {
-      if (this.steamApiKey?.trim()) {
-        await this.syncSteamLibrary();
-        return;
-      }
+    ensureSteamKeyForLibrary() {
+      if (this.steamApiKey?.trim()) return true;
       this.pendingSteamSync = true;
       this.steamKeyDraft = "";
       this.showSteamKeyModal = true;
       this.steamSyncError = "首次同步 Steam 游戏库需要输入 Steam Web API Key。";
+      return false;
+    },
+    promptSteamKeyForLibraryEntry() {
+      if (this.page !== "library" || this.user.auth_provider !== "steam") return;
+      if (this.safeSteamLibraryItems.length) return;
+      this.pendingSteamSync = true;
+      this.steamKeyDraft = this.steamApiKey?.trim() || "";
+      this.showSteamKeyModal = true;
+      this.steamSyncError = "请填写 Steam Web API Key 后同步你的游戏库。";
     },
     async submitSteamApiKey() {
       const value = this.steamKeyDraft.trim();
@@ -481,13 +494,19 @@ Vue.createApp({
         this.steamSyncError = "请先使用 Steam 账号登录后再同步游戏库。";
         return;
       }
+      if (!this.ensureSteamKeyForLibrary()) return;
       this.steamSyncing = true;
       this.steamSyncError = "";
+      this.steamSyncSuccess = "";
       this.saveSession();
+      const syncTimeoutMessage = "Steam 游戏库同步超时，请检查网络或 Steam API Key 后重试。";
+      const controller = new AbortController();
+      const syncTimeout = setTimeout(() => controller.abort(), 12000);
       try {
         const res = await fetch(`${API}/api/steam/library/sync`, {
           method: "POST",
           headers: this.authHeaders(),
+          signal: controller.signal,
           body: JSON.stringify({ api_key: this.steamApiKey }),
         });
         const data = await res.json();
@@ -500,6 +519,7 @@ Vue.createApp({
         }
         this.steamLibrary = data;
         this.libraryTab = "home";
+        this.steamSyncSuccess = `同步完成：已同步 ${data.game_count} 款游戏，${data.matched_count} 款匹配本地详情。`;
         this.saveSession();
         this.trackEvent("steam_library_sync", 0, {
           game_count: data.game_count,
@@ -508,8 +528,10 @@ Vue.createApp({
         });
         await this.loadRecommendations();
       } catch (error) {
-        this.steamSyncError = error.message || "Steam 游戏库同步失败";
+        const message = error.name === "AbortError" ? syncTimeoutMessage : error.message || "Steam 游戏库同步失败";
+        this.handleSteamSyncFailure(message);
       } finally {
+        clearTimeout(syncTimeout);
         this.steamSyncing = false;
       }
     },
@@ -662,6 +684,7 @@ Vue.createApp({
         return;
       }
       await this.flushEvents();
+      this.promptSteamKeyForLibraryEntry();
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
     setLibraryTab(tab) {
@@ -754,6 +777,22 @@ Vue.createApp({
     },
     libraryInstallText(game) {
       return game.installed ? "已安装" : "安装";
+    },
+    handleSteamSyncFailure(message) {
+      this.steamSyncError = message;
+      const shouldRequestKeyAgain = [
+        "Steam Web API Key",
+        "STEAM_WEB_API_KEY",
+        "Steam refused",
+        "Could not reach Steam library API",
+      ].some((marker) => String(message).includes(marker));
+      if (!shouldRequestKeyAgain) return;
+      localStorage.removeItem(STEAM_KEY_STORAGE_KEY);
+      this.steamApiKey = "";
+      this.steamKeyDraft = "";
+      this.pendingSteamSync = true;
+      this.showSteamKeyModal = true;
+      this.saveSession();
     },
     libraryPlaytimeBarStyle(game) {
       const totalHours = Math.max(Number(game.playtime_hours || 0), 1);

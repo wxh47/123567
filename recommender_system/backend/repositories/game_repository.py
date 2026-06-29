@@ -3,6 +3,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from services.cover_service import SteamCoverService
+
 
 ROOT = Path(__file__).resolve().parents[3]
 DATA_PATH = ROOT / "data" / "steam_1000" / "games.json"
@@ -15,8 +17,9 @@ class GameRepository:
     source of truth. In production this class maps to MySQL tables.
     """
 
-    def __init__(self, data_path: Path = DATA_PATH):
+    def __init__(self, data_path: Path = DATA_PATH, cover_service: Optional[SteamCoverService] = None):
         self.data_path = data_path
+        self.cover_service = cover_service or SteamCoverService()
         self._games = self._load_games()
         self._by_id = {int(game["appid"]): game for game in self._games}
 
@@ -114,15 +117,23 @@ class GameRepository:
     ) -> List[Dict[str, Any]]:
         achievements_by_appid = achievements_by_appid or {}
         merged = []
+        library_cover_downloads = 0
         for owned in owned_games:
             appid = int(owned.get("appid") or 0)
             local = self._by_id.get(appid, {})
             playtime_forever = int(owned.get("playtime_forever") or 0)
             achievements = achievements_by_appid.get(appid, {})
+            downloaded_library_cover_path = ""
+            if not local.get("library_cover_path"):
+                allow_download = library_cover_downloads < 60
+                downloaded_library_cover_path = self.cover_service.ensure_library_cover(appid, allow_download=allow_download)
+                if downloaded_library_cover_path and allow_download:
+                    library_cover_downloads += 1
             item = {
                 **local,
                 "appid": appid,
                 "name": local.get("name") or owned.get("name") or f"Steam App {appid}",
+                "library_cover_path": local.get("library_cover_path") or downloaded_library_cover_path,
                 "steam_owned": True,
                 "playtime_forever": playtime_forever,
                 "playtime_hours": round(playtime_forever / 60, 1),

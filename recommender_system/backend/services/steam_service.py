@@ -66,13 +66,18 @@ class SteamService:
             "format": "json",
         }
         url = f"{STEAM_OWNED_GAMES_URL}?{urllib.parse.urlencode(params)}"
-        try:
-            with urllib.request.urlopen(url, timeout=18) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as error:
-            raise HTTPException(status_code=error.code, detail="Steam refused the library sync request") from error
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
-            raise HTTPException(status_code=502, detail="Could not reach Steam library API") from error
+        last_error = None
+        for attempt in range(2):
+            try:
+                with urllib.request.urlopen(url, timeout=8) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                    break
+            except urllib.error.HTTPError as error:
+                raise HTTPException(status_code=error.code, detail="Steam refused the library sync request") from error
+            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+                last_error = error
+                if attempt == 1:
+                    raise HTTPException(status_code=502, detail="Could not reach Steam library API") from last_error
 
         response = payload.get("response", {})
         games: List[Dict[str, Any]] = response.get("games", [])

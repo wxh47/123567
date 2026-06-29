@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Steam 游戏推荐系统</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23030612'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%230066ff' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%2300f0ff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css?v=20260624-three-login">
+  <link rel="stylesheet" href="styles.css?v=20260629-steam-sync-recovery">
 </head>
 <body>
   <div id="app">
@@ -83,22 +83,6 @@
         <p class="login-error" v-if="loginError">{{ loginError }}</p>
       </div>
 
-      <div class="steam-key-modal" v-if="showSteamKeyModal">
-        <form class="steam-key-dialog" @submit.prevent="submitSteamApiKey">
-          <h2>Steam Web API Key</h2>
-          <p>首次同步 Steam 游戏库需要输入一次 Key，之后会自动保存并复用。</p>
-          <input
-            v-model="steamKeyDraft"
-            type="password"
-            autocomplete="off"
-            placeholder="输入 Steam Web API Key"
-          >
-          <div class="steam-key-actions">
-            <button type="submit">保存并同步</button>
-            <button class="secondary-btn" type="button" @click="cancelSteamKeyModal">稍后再说</button>
-          </div>
-        </form>
-      </div>
     </section>
 
     <template v-else>
@@ -328,18 +312,10 @@
               <p class="eyebrow">Steam Library</p>
               <h1>我的 Steam 游戏库</h1>
               <p>{{ steamSyncMessage }}</p>
+              <p class="library-sync-success" v-if="steamSyncSuccess && !steamSyncError">{{ steamSyncSuccess }}</p>
             </div>
             <div class="library-toolbar">
-              <label class="steam-key-row">
-                <span>Steam Web API Key</span>
-                <input
-                  v-model="steamKeyDraft"
-                  type="password"
-                  autocomplete="off"
-                  placeholder="首次输入后会自动保存"
-                >
-              </label>
-              <button type="button" @click="submitSteamApiKey" :disabled="steamSyncing">
+              <button type="button" @click="syncSteamLibrary" :disabled="steamSyncing">
                 {{ steamSyncing ? '同步中...' : '同步库和时长' }}
               </button>
             </div>
@@ -354,15 +330,15 @@
             <article
               v-for="game in safeSteamLibraryItems"
               :key="'library-home-' + game.appid"
-              class="library-home-card"
+              class="library-home-card library-float-card"
               @click="game.matched_local_data ? openDetail(game) : null"
             >
               <figure class="library-poster-wrap">
-                <img v-if="game.cover_path" :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
+                <img v-if="game.library_cover_path || game.cover_path" :src="assetUrl(game.library_cover_path || game.cover_path)" :alt="game.name + ' 封面'">
                 <span v-else class="library-placeholder">Steam</span>
                 <span v-if="game.dlc_count" class="library-dlc-badge">{{ game.dlc_count }} 附加内容</span>
               </figure>
-              <div class="library-home-meta">
+              <div class="library-home-meta library-card-overlay">
                 <h2>{{ game.name }}</h2>
                 <button class="library-more-btn" type="button" @click.stop>...</button>
                 <p>{{ libraryAchievementText(game).replace(' / ', '/') }} 个成就</p>
@@ -373,8 +349,8 @@
 
           <section class="library-home-empty" v-if="libraryTab === 'home' && !safeSteamLibraryItems.length">
             <h2>{{ user.auth_provider === 'steam' ? '还没有同步到游戏' : '请先使用 Steam 账号登录' }}</h2>
-            <p>在上方输入 Steam Web API Key 后点击同步，库主页会显示你的游戏封面网格，数据页会显示时长和成就。</p>
-            <button type="button" @click="submitSteamApiKey" :disabled="steamSyncing">
+            <p>点击同步后按提示填写 Steam Web API Key，库主页会显示你的游戏封面网格，数据页会显示时长和成就。</p>
+            <button type="button" @click="syncSteamLibrary" :disabled="steamSyncing">
               {{ steamSyncing ? '同步中...' : '同步库和时长' }}
             </button>
           </section>
@@ -469,6 +445,30 @@
       </section>
     </template>
 
+    <div class="steam-key-modal" v-if="showSteamKeyModal && page === 'library'" @click.self="cancelSteamKeyModal">
+      <form class="steam-key-dialog" @submit.prevent="submitSteamApiKey">
+        <p class="eyebrow">Steam Library Sync</p>
+        <h2>填写 Steam Web API Key</h2>
+        <p>首次同步 Steam 游戏库需要输入一次 Key，之后会自动保存并复用。</p>
+        <ol class="steam-key-tutorial">
+          <li>打开 Steam 官方 API Key 页面并登录账号。</li>
+          <li>在域名处填写 localhost 或 127.0.0.1，确认后复制生成的 Key。</li>
+          <li>把 Key 粘贴到下方，点击保存后会自动同步游戏库和游玩时长。</li>
+        </ol>
+        <a class="steam-key-help" href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noreferrer">打开 Steam API Key 获取页面</a>
+        <input
+          v-model="steamKeyDraft"
+          type="password"
+          autocomplete="off"
+          placeholder="输入 Steam Web API Key"
+        >
+        <div class="steam-key-actions">
+          <button type="submit">保存并同步</button>
+          <button class="secondary-btn" type="button" @click="cancelSteamKeyModal">稍后再说</button>
+        </div>
+      </form>
+    </div>
+
     <div class="modal-overlay" :class="{ show: showModal }" @click.self="closeModal">
       <div class="modal-content-wrapper" v-if="selectedGame">
         <div class="detail-page-view">
@@ -561,6 +561,6 @@
     }
   </script>
   <script type="module" src="three-login.js?v=20260624-three-login"></script>
-  <script src="app.js?v=20260624-three-login"></script>
+  <script src="app.js?v=20260629-steam-sync-recovery"></script>
 </body>
 </html>

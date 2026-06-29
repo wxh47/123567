@@ -41,6 +41,20 @@ foreach ($needle in @('max_games: int = 25', 'appids[:max_games]', 'timeout=3'))
     }
 }
 
+$librarySyncPattern = 'def sync_steam_library[\s\S]*?return SteamLibraryResponse'
+if ($backend -match $librarySyncPattern) {
+    $librarySyncBody = $Matches[0]
+    if ($librarySyncBody.Contains('sync_player_achievements')) {
+        throw 'Steam library sync should not block on per-game achievement requests.'
+    }
+} else {
+    throw 'Could not inspect Steam library sync endpoint.'
+}
+
+if (-not $steamService.Contains('timeout=8')) {
+    throw 'Steam owned-game sync should use a short timeout so the UI does not stay syncing indefinitely.'
+}
+
 foreach ($needle in @('STEAM_PLAYER_SUMMARIES_URL', 'GetPlayerSummaries', 'get_player_summary', 'personaname', 'avatarfull', 'profileurl')) {
     if (-not $steamService.Contains($needle) -and -not $backend.Contains($needle) -and -not $schemas.Contains($needle)) {
         throw "Steam profile sync missing marker: $needle"
@@ -65,14 +79,14 @@ foreach ($needle in @('profile-trigger', 'profile-modal', 'openSteamProfile', 'c
     }
 }
 
-$callbackPattern = 'async consumeSteamCallback\(\)[\s\S]*?this\.page = "home";[\s\S]*?this\.saveSession\(\);[\s\S]*?await this\.syncSteamLibraryAfterSteamLogin\(\);'
+$callbackPattern = 'async consumeSteamCallback\(\)[\s\S]*?this\.page = "home";[\s\S]*?this\.saveSession\(\);(?![\s\S]*?await this\.syncSteamLibraryAfterSteamLogin\(\);)'
 if ($js -notmatch $callbackPattern) {
-    throw 'Steam callback should stay on the home page and trigger Steam library sync through the first-login key flow.'
+    throw 'Steam callback should stay on the home page without opening the Steam API key modal.'
 }
 
-foreach ($needle in @('v-model="steamKeyDraft"', 'v-if="showSteamKeyModal"', 'submitSteamApiKey', 'syncSteamLibraryAfterSteamLogin', 'STEAM_KEY_STORAGE_KEY', 'localStorage.getItem(STEAM_KEY_STORAGE_KEY)', 'localStorage.setItem(STEAM_KEY_STORAGE_KEY', 'api_key: this.steamApiKey')) {
+foreach ($needle in @('v-model="steamKeyDraft"', 'v-if="showSteamKeyModal && page === ''library''"', 'submitSteamApiKey', 'ensureSteamKeyForLibrary', 'openLibrary', 'STEAM_KEY_STORAGE_KEY', 'localStorage.getItem(STEAM_KEY_STORAGE_KEY)', 'localStorage.setItem(STEAM_KEY_STORAGE_KEY', 'api_key: this.steamApiKey')) {
     if (-not $html.Contains($needle) -and -not $js.Contains($needle)) {
-        throw "Frontend missing first-login Steam API key reuse marker: $needle"
+        throw "Frontend missing library-gated Steam API key reuse marker: $needle"
     }
 }
 
@@ -80,8 +94,20 @@ if ($js.Contains('window.prompt')) {
     throw 'Steam API key collection should use the in-page modal, not the browser prompt.'
 }
 
-if ($js.Contains('localStorage.removeItem(STEAM_KEY_STORAGE_KEY)')) {
+if (($js -match 'logout\(\)[\s\S]*?localStorage\.removeItem\(STEAM_KEY_STORAGE_KEY\)[\s\S]*?this\.page = "login";')) {
     throw 'Logout should not clear the saved Steam API key.'
+}
+
+foreach ($needle in @('handleSteamSyncFailure(message)', 'Could not reach Steam library API', 'localStorage.removeItem(STEAM_KEY_STORAGE_KEY)', 'this.steamApiKey = ""', 'this.pendingSteamSync = true')) {
+    if (-not $js.Contains($needle)) {
+        throw "Steam sync failure recovery missing frontend marker: $needle"
+    }
+}
+
+foreach ($needle in @('for attempt in range(2)', 'last_error', 'Could not reach Steam library API')) {
+    if (-not $steamService.Contains($needle)) {
+        throw "Steam owned-game sync retry missing backend marker: $needle"
+    }
 }
 
 foreach ($needle in @('.library-page', '.library-hero', '.library-game-row', '.steam-login-btn')) {

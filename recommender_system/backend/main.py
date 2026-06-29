@@ -97,12 +97,7 @@ def sync_steam_library(payload: SteamLibrarySyncRequest, authorization: Optional
 
     steam_id = token.removeprefix("steam-token-")
     raw = steam.sync_owned_games(steam_id, api_key_override=(payload.api_key or "").strip())
-    owned_appids = [int(game.get("appid") or 0) for game in raw["owned_games"] if game.get("appid")]
-    achievements_by_appid = steam.sync_player_achievements(
-        steam_id,
-        owned_appids,
-        api_key_override=(payload.api_key or "").strip(),
-    )
+    achievements_by_appid = {}
     items = repo.merge_owned_games(raw["owned_games"], achievements_by_appid=achievements_by_appid)
     matched = [item for item in items if item.get("matched_local_data")]
     total_playtime_hours = round(sum(item.get("playtime_forever", 0) for item in items) / 60, 1)

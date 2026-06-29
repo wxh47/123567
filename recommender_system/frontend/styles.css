@@ -799,7 +799,7 @@ button {
   backdrop-filter: blur(6px);
 }
 .steam-key-dialog {
-  width: min(430px, 100%);
+  width: min(520px, 100%);
   border: 1px solid rgba(0, 102, 255, 0.5);
   border-radius: 16px;
   background: rgba(15, 23, 42, 0.96);
@@ -812,9 +812,27 @@ button {
   font-size: 28px;
 }
 .steam-key-dialog p {
-  margin: 0 0 20px;
+  margin: 0 0 14px;
   color: #cbd5e1;
   line-height: 1.65;
+}
+.steam-key-tutorial {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding-left: 20px;
+  color: #cbd5e1;
+  line-height: 1.55;
+}
+.steam-key-help {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 16px;
+  color: #66c0f4;
+  font-weight: 800;
+}
+.steam-key-help:hover {
+  color: #fff;
 }
 .steam-key-dialog input {
   width: 100%;
@@ -1035,6 +1053,19 @@ button {
   color: #c7d5e0;
   font-size: 17px;
 }
+.library-hero .library-sync-success {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: 14px;
+  border: 1px solid rgba(164, 208, 7, 0.32);
+  border-radius: 4px;
+  background: rgba(86, 120, 12, 0.22);
+  color: #d8f58a;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 800;
+}
 .feature-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1083,8 +1114,9 @@ button {
 }
 .library-home-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(170px, 1fr));
-  gap: 42px 34px;
+  grid-template-columns: repeat(5, minmax(180px, 1fr));
+  gap: 30px 26px;
+  align-items: start;
 }
 .library-home-empty {
   display: grid;
@@ -1114,18 +1146,34 @@ button {
   font-weight: 900;
 }
 .library-home-card {
+  position: relative;
+  overflow: hidden;
   min-width: 0;
-  border: 0;
-  background: transparent;
+  border: 1px solid rgba(102, 192, 244, 0.14);
+  border-radius: 8px;
+  background: #101923;
   color: #fff;
   text-align: left;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  transform: translateY(0);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease, filter 0.22s ease;
+}
+.library-home-card:hover {
+  z-index: 5;
+  border-color: rgba(102, 192, 244, 0.52);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(26, 159, 255, 0.18);
+  filter: brightness(1.06);
+  transform: translateY(-10px) scale(1.025);
+}
+.library-float-card {
+  cursor: pointer;
 }
 .library-poster-wrap {
   position: relative;
   overflow: hidden;
   width: 100%;
   aspect-ratio: 3 / 4;
-  margin: 0 0 12px;
+  margin: 0;
   background: #101923;
 }
 .library-poster-wrap img,
@@ -1134,6 +1182,11 @@ button {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 0.28s ease;
+}
+.library-home-card:hover .library-poster-wrap img,
+.library-home-card:hover .library-poster-wrap .library-placeholder {
+  transform: scale(1.055);
 }
 .library-dlc-badge {
   position: absolute;
@@ -1146,24 +1199,37 @@ button {
   font-weight: 800;
 }
 .library-home-meta {
-  position: relative;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: grid;
   gap: 7px;
-  padding-right: 34px;
+  min-height: 112px;
+  padding: 42px 42px 14px 14px;
+  background: linear-gradient(180deg, transparent 0%, rgba(7, 13, 20, 0.7) 28%, rgba(7, 13, 20, 0.96) 100%);
+}
+.library-card-overlay {
+  transform: translateY(18px);
+  transition: transform 0.22s ease;
+}
+.library-home-card:hover .library-card-overlay {
+  transform: translateY(0);
 }
 .library-home-meta h2 {
   overflow: hidden;
   margin: 0;
   color: #fff;
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1.18;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.72);
 }
 .library-home-meta p {
   margin: 0;
-  color: #9fa7b1;
-  font-size: 16px;
+  color: #c7d5e0;
+  font-size: 14px;
   font-weight: 700;
 }
 .library-more-btn {
@@ -1180,8 +1246,8 @@ button {
   line-height: 1;
 }
 .library-install-state {
-  color: #b7bec8;
-  font-size: 15px;
+  color: #dbe8f5;
+  font-size: 14px;
   font-weight: 700;
 }
 .steam-key-row,
