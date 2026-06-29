@@ -222,5 +222,55 @@ def reset_analysis(user_id: str = "guest"):
     return analysis.reset_preferences(user_id)
 
 
+# ---------------------------------------------------------------------------
+# AI 悬浮球聊天
+# ---------------------------------------------------------------------------
+
+import httpx
+import os
+
+AI_API_KEY = os.getenv("OPENROUTER_API_KEY") or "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"
+
+
+@app.post("/api/ai/chat")
+async def ai_chat(request: Request):
+    """通过 OpenRouter 调用 Llama 3.3 70B"""
+    import json, requests
+    try:
+        body = await request.json()
+    except Exception as e:
+        return {"reply": f"无法解析请求: {str(e)[:100]}"}
+    message = body.get("message", "")
+    history = body.get("history", [])
+
+    messages = [{"role": "system", "content": "你是 Steam 游戏推荐助手，擅长游戏推荐、攻略、Steam 相关问题。回答简洁有用，中文回复。"}]
+    for h in history[-6:]:
+        messages.append({"role": h.get("role", "user") if isinstance(h, dict) else "user", "content": h.get("content", "") if isinstance(h, dict) else str(h)})
+    messages.append({"role": "user", "content": message})
+
+    try:
+        resp = requests.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {AI_API_KEY}",
+                "Content-Type": "application/json",
+                "HTTP-Referer": "http://127.0.0.1:8300",
+            },
+            json={
+                "model": "meta-llama/llama-3.3-70b-instruct:free",
+                "messages": messages,
+                "max_tokens": 1024,
+            },
+            timeout=30,
+        )
+        if resp.status_code != 200:
+            return {"reply": f"😅 AI 模型暂时繁忙（{resp.status_code}），请稍后再试。"}
+        data = resp.json()
+        reply = data["choices"][0]["message"]["content"]
+        return {"reply": reply}
+    except Exception as e:
+        return {"reply": f"😅 请求 AI 时出错：{str(e)[:150]}"}
+
+
 app.mount("/data", StaticFiles(directory=str(DATA_DIR)), name="data")
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")

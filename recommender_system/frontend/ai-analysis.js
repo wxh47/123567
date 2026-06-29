@@ -25,7 +25,7 @@ function getExcludeParam() {
 
 window.loadAiAnalysisData = async function (userId) {
   const fallback = {
-    title: window.AI_ANALYSIS_CONFIG.title,
+    title: `${userId} 的偏好画像`,
     subtitle: window.AI_ANALYSIS_CONFIG.subtitle,
     cards: window.AI_ANALYSIS_CONFIG.cards,
     recommendedGames: [],
@@ -71,7 +71,10 @@ function buildCards(p) {
   if (beh.price_range) c.push({ title: "消费倾向", text: `${beh.price_range.label}（免费 ${beh.price_range.free_pct}% / 付费 ${beh.price_range.paid_pct}%）` });
   if (beh.rating_behaviour?.count > 0) c.push({ title: "评分习惯", text: `${beh.rating_behaviour.label}，平均 ${beh.rating_behaviour.avg} 分` });
   if (beh.playtime_estimate?.count > 0) c.push({ title: "浏览深度", text: `${beh.playtime_estimate.label}，平均停留 ${beh.playtime_estimate.avg_sec} 秒` });
-  if (p.event_summary) c.push({ title: "行为分布", text: Object.entries(p.event_summary).map(([k, v]) => `${k}: ${v}次`).join(" · ") });
+  if (p.event_summary) {
+    const names = {"purchase":"购买","rating":"评分","click":"点击","stay":"停留","view":"浏览","library_sync":"同步库","login":"登录"};
+    c.push({ title: "行为分布", text: Object.entries(p.event_summary).map(([k, v]) => `${names[k]||k}: ${v}次`).join(" · ") });
+  }
   return c.slice(0, 8);
 }
 

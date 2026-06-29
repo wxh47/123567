@@ -10,6 +10,8 @@ Vue.createApp({
       community: window.COMMUNITY_CONFIG || { title: "社区", subtitle: "", sections: [], actions: [] },
       aiAnalysis: window.AI_ANALYSIS_CONFIG || { navLabel: "AI分析", title: "AI分析", subtitle: "", cards: [] },
       preferredCollapsed: false,
+      preferredPage: 1,
+      preferredPageSize: 8,
       user: { user_id: "", token: "", steam_id: "", auth_provider: "demo" },
       loginLoading: false,
       loginError: "",
@@ -218,7 +220,17 @@ Vue.createApp({
     visiblePreferredGames() {
       if (!this.aiAnalysis?.preferredGames?.length) return [];
       const dismissed = this.getDismissedPreferred();
-      return this.aiAnalysis.preferredGames.filter(g => !dismissed.has(String(g.appid)));
+      const all = this.aiAnalysis.preferredGames.filter(g => !dismissed.has(String(g.appid)));
+      const start = (this.preferredPage - 1) * this.preferredPageSize;
+      return all.slice(start, start + this.preferredPageSize);
+    },
+    filteredPreferredCount() {
+      if (!this.aiAnalysis?.preferredGames?.length) return 0;
+      const dismissed = this.getDismissedPreferred();
+      return this.aiAnalysis.preferredGames.filter(g => !dismissed.has(String(g.appid))).length;
+    },
+    preferredTotalPages() {
+      return Math.max(1, Math.ceil(this.filteredPreferredCount / this.preferredPageSize));
     },
   },
   methods: {
@@ -746,6 +758,7 @@ Vue.createApp({
       const dismissed = this.getDismissedPreferred();
       dismissed.add(String(game.appid));
       this.saveDismissedPreferred(dismissed);
+      this.preferredPage = 1;
       this.refreshAnalysisData();
     },
     resetPreferredGames() {
@@ -763,6 +776,12 @@ Vue.createApp({
     },
     togglePreferredCollapse() {
       this.preferredCollapsed = !this.preferredCollapsed;
+    },
+    preferredPrevPage() {
+      if (this.preferredPage > 1) this.preferredPage--;
+    },
+    preferredNextPage() {
+      if (this.preferredPage < this.preferredTotalPages) this.preferredPage++;
     },
     refreshAnalysisData() {
       window.loadAiAnalysisData(this.user.user_id || "guest").then(data => {
