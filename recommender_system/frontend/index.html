@@ -202,22 +202,9 @@
       <section class="home-page" v-if="page === 'home'">
         <main class="layout">
           <section class="content">
-            <section class="hero-panel" v-if="!searchMode">
-              <div>
-                <p class="eyebrow">Game Hall</p>
-                <h2>游戏大厅</h2>
-                <p>当前用户：{{ user.user_id }}。进入详情页后会记录停留时间，返回主页时刷新个人推荐。</p>
-              </div>
-              <div class="metric-row">
-                <article><span>当前列表</span><strong>{{ total }}</strong></article>
-                <article><span>个人推荐</span><strong>{{ personalRecommendations.length }}</strong></article>
-                <article><span>Steam 库</span><strong>{{ steamLibrary.game_count || 0 }}</strong></article>
-                <article><span>待上报事件</span><strong>{{ eventQueue.length }}</strong></article>
-              </div>
-            </section>
             <p class="home-error" v-if="homeError">{{ homeError }}</p>
 
-            <section class="premium-discount-section" v-if="!searchMode">
+            <section class="premium-discount-section">
               <div class="section-header">
                 <h2 class="impact-title">⚡ 限时折扣 <span>SPECIAL OFFERS</span></h2>
               </div>
@@ -237,15 +224,23 @@
               </div>
             </section>
 
-            <div class="home-columns">
+            <div v-if="!fullBrowseMode" class="home-columns">
               <div class="home-main">
 
-                <section class="section-heading" id="games">
-                  <p class="eyebrow">{{ searchMode ? 'Search Results' : 'Browse' }}</p>
-                  <h2>{{ searchMode ? `搜索结果: "${filters.q}"` : '全部游戏' }}</h2>
+                <!-- 主页：可点击标题 -->
+                <div v-if="!searchMode" class="title-left" id="allGamesTitleBtn" @click="enterFullBrowse">
+                  <span class="eyebrow">BROWSE</span>
+                  <h2 class="clickable-title">全部游戏 <span class="arrow">→</span></h2>
+                </div>
+
+                <!-- 搜索模式：搜索结果标题 -->
+                <section v-else class="section-heading" id="games">
+                  <p class="eyebrow">Search Results</p>
+                  <h2>搜索结果: "{{ filters.q }}"</h2>
                 </section>
+
                 <div class="game-grid">
-                  <article v-for="game in safeGames" :key="game.appid" class="game-card" @click="openDetail(game)">
+                  <article v-for="game in displayGames" :key="game.appid" class="game-card" @click="openDetail(game)">
                     <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
                     <div>
                       <h3>{{ game.name }}</h3>
@@ -257,7 +252,7 @@
                     </div>
                   </article>
                 </div>
-                <div class="pager">
+                <div id="paginationControls" class="pagination-container" v-if="searchMode">
                   <button type="button" @click="previousPage" :disabled="currentPage === 1">上一页</button>
                   <span>第 {{ currentPage }} / {{ totalPages }} 页</span>
                   <button type="button" @click="nextPage" :disabled="currentPage >= totalPages">下一页</button>
@@ -276,6 +271,51 @@
                   </button>
                 </div>
               </aside>
+            </div>
+
+            <!-- 全浏览模式：带排序侧边栏的全库布局 -->
+            <div v-else class="library-layout-container library-mode">
+              <aside id="sortSidebar" class="sort-sidebar">
+                <h3>排序方式</h3>
+                <ul class="sort-list">
+                  <li class="sort-btn" :class="{ active: currentSort.field === 'rating' }" @click="toggleSort('rating')">
+                    好评率 <span class="sort-arrow">{{ currentSort.field === 'rating' ? (currentSort.direction === 'desc' ? '↓' : '↑') : '' }}</span>
+                  </li>
+                  <li class="sort-btn" :class="{ active: currentSort.field === 'price' }" @click="toggleSort('price')">
+                    价格 <span class="sort-arrow">{{ currentSort.field === 'price' ? (currentSort.direction === 'desc' ? '↓' : '↑') : '' }}</span>
+                  </li>
+                  <li class="sort-btn" :class="{ active: currentSort.field === 'date' }" @click="toggleSort('date')">
+                    发行日期 <span class="sort-arrow">{{ currentSort.field === 'date' ? (currentSort.direction === 'desc' ? '↓' : '↑') : '' }}</span>
+                  </li>
+                </ul>
+              </aside>
+
+              <div class="library-main-content">
+                <section class="section-heading" id="games">
+                  <p class="eyebrow">Browse</p>
+                  <h2>全部游戏库</h2>
+                </section>
+
+                <div class="game-grid">
+                  <article v-for="game in displayGames" :key="game.appid" class="game-card" @click="openDetail(game)">
+                    <img :src="assetUrl(game.cover_path)" :alt="game.name + ' 封面'">
+                    <div>
+                      <h3>{{ game.name }}</h3>
+                      <p>{{ game.short_description }}</p>
+                      <div class="card-footer">
+                        <span>{{ priceText(game) }}</span>
+                        <strong>{{ ratingText(game) }}</strong>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+
+                <div id="paginationControls" class="pagination-container">
+                  <button type="button" @click="previousPage" :disabled="currentPage === 1">上一页</button>
+                  <span>第 {{ currentPage }} / {{ totalPages }} 页</span>
+                  <button type="button" @click="nextPage" :disabled="currentPage >= totalPages">下一页</button>
+                </div>
+              </div>
             </div>
           </section>
         </main>

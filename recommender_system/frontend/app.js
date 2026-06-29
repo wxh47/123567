@@ -44,6 +44,13 @@ Vue.createApp({
       currentPage: 1,
       pageSize: 24,
       searchMode: false,
+      fullBrowseMode: false,
+      currentSort: { field: null, direction: 'desc' },
+      marqueeGames: [],
+      allGamesCache: [],
+      fullCurrentPage: 1,
+      fullPageSize: 20,
+      fullBrowseLoading: false,
       showModal: false,
       filters: {
         q: "",
@@ -73,10 +80,79 @@ Vue.createApp({
   },
   computed: {
     totalPages() {
+      if (this.fullBrowseMode) {
+        return Math.max(1, Math.ceil(this.sortedFullGames.length / this.fullPageSize));
+      }
       return Math.max(1, Math.ceil(this.total / this.pageSize));
     },
     safeGames() {
       return Array.isArray(this.games) ? this.games : [];
+    },
+    // 全库模式：对全量缓存做排序（一次性排完 1000 条）
+    // 全库模式数据流水线：过滤 → 排序（与后端 /api/games 逻辑一致）
+    sortedFullGames() {
+      let games = [...this.allGamesCache];
+
+      // ── 第一步：多条件过滤（做减法）──
+      const q = (this.filters.q || '').toLowerCase().trim();
+      if (q) {
+        games = games.filter(g =>
+          (g.name && String(g.name).toLowerCase().includes(q)) ||
+          (g.short_description && String(g.short_description).toLowerCase().includes(q))
+        );
+      }
+      if (this.filters.tag) {
+        games = games.filter(g => {
+          const tags = g.tags;
+          if (Array.isArray(tags)) return tags.includes(this.filters.tag);
+          if (typeof tags === 'string') return tags.includes(this.filters.tag);
+          return false;
+        });
+      }
+      if (this.filters.price === 'free') {
+        games = games.filter(g => g.price?.is_free);
+      } else if (this.filters.price === 'paid') {
+        games = games.filter(g => !g.price?.is_free);
+      } else if (this.filters.price === 'discount') {
+        games = games.filter(g => parseInt(g.price?.discount_percent || 0) > 0);
+      }
+      if (this.filters.min_rating) {
+        games = games.filter(g =>
+          parseInt(g.rating?.positive_percent || 0) >= this.filters.min_rating
+        );
+      }
+
+      // ── 第二步：排序（排座位）──
+      if (this.currentSort.field) {
+        const { field, direction } = this.currentSort;
+        games.sort((a, b) => {
+          let valA, valB;
+          if (field === 'rating') {
+            valA = parseFloat(a.rating?.positive_percent) || 0;
+            valB = parseFloat(b.rating?.positive_percent) || 0;
+          } else if (field === 'price') {
+            valA = a.price?.is_free ? 0 : (parseFloat(a.price?.final) || 0);
+            valB = b.price?.is_free ? 0 : (parseFloat(b.price?.final) || 0);
+          } else if (field === 'date') {
+            valA = this.parseSteamDate(a.release_date);
+            valB = this.parseSteamDate(b.release_date);
+          }
+          return direction === 'asc' ? valA - valB : valB - valA;
+        });
+      }
+
+      return games;
+    },
+    displayGames() {
+      // 全库模式：从排好序的全量缓存中切片（全局排序 → 最后才分页）
+      if (this.fullBrowseMode) {
+        const start = (this.fullCurrentPage - 1) * this.fullPageSize;
+        return this.sortedFullGames.slice(start, start + this.fullPageSize);
+      }
+      // 主页：严格限制 6 行（3 列 × 6 = 18 个）
+      let games = [...this.safeGames];
+      if (!this.searchMode) return games.slice(0, 18);
+      return games;
     },
     safeRecommendations() {
       return Array.isArray(this.recommendations) ? this.recommendations : [];
@@ -97,12 +173,10 @@ Vue.createApp({
       if (!this.safeSteamLibraryItems.length) return "登录 Steam 后可同步你的游戏库、总游玩时长和每款游戏的时长。";
       return `已同步 ${this.steamLibrary.game_count} 款游戏，其中 ${this.steamLibrary.matched_count} 款匹配到本地爬取详情。`;
     },
-    discountGames() {
-      const discounted = this.safeGames.filter((game) => Number(game.price?.discount_percent || 0) > 0);
-      return (discounted.length ? discounted : this.safeGames).slice(0, 10);
-    },
+    // 跑马灯独立数据：只初始化一次，不受筛选/排序影响
     marqueeDiscountGames() {
-      return [...this.discountGames, ...this.discountGames];
+      if (!this.marqueeGames.length) return [];
+      return [...this.marqueeGames, ...this.marqueeGames];
     },
     // hotRanking computed 已随"热门游戏排行"板块移除而注释
     // hotRanking() {
@@ -309,6 +383,7 @@ Vue.createApp({
     },
     async loadInitialHome() {
       this.homeError = "";
+      this.loadMarqueeGames(); // 跑马灯独立加载，不 await 不阻塞
       await this.loadGames(true);
       const results = await Promise.allSettled([
         this.loadTags(),
@@ -320,6 +395,21 @@ Vue.createApp({
         this.homeError = "部分推荐数据加载失败，但游戏大厅可以继续浏览。请刷新或稍后重试。";
       }
     },
+    async loadMarqueeGames() {
+      try {
+        const res = await fetch(`${API}/api/games?price=discount&limit=15&offset=0`);
+        const data = await res.json();
+        if (data.items?.length) {
+          this.marqueeGames = data.items;
+        } else {
+          const fallback = await fetch(`${API}/api/games?limit=15&offset=0`);
+          const fallData = await fallback.json();
+          this.marqueeGames = fallData.items || [];
+        }
+      } catch (e) {
+        // 跑马灯加载失败不阻塞页面
+      }
+    },
     async loadTags() {
       const res = await fetch(`${API}/api/tags`);
       const data = await res.json();
@@ -329,6 +419,18 @@ Vue.createApp({
       if (reset) {
         this.currentPage = 1;
         this.filters.offset = 0;
+      }
+      // 全库模式：排序/过滤由 sortedFullGames 自动响应，这里只复位页码
+      if (this.fullBrowseMode) {
+        if (reset) this.fullCurrentPage = 1;
+        this.scrollToGames();
+        return;
+      }
+      // 有筛选条件但未进入全库模式 → 自动进入（跑马灯不受影响）
+      const hasFilter = this.filters.q || this.filters.tag || this.filters.price || this.filters.min_rating;
+      if (hasFilter && !this.searchMode) {
+        this.enterFullBrowse();
+        return;
       }
       this.filters.limit = this.pageSize;
       const params = new URLSearchParams();
@@ -347,6 +449,12 @@ Vue.createApp({
       } else {
         this.searchMode = false;
         this.filters.q = "";
+      }
+      // 全库模式：过滤走客户端流水线，不发起 API 请求
+      if (this.fullBrowseMode) {
+        this.fullCurrentPage = 1;
+        this.scrollToGames();
+        return;
       }
       await this.loadGames(true);
       if (this.searchMode) {
@@ -406,18 +514,36 @@ Vue.createApp({
       }
     },
     async nextPage() {
+      if (this.fullBrowseMode) {
+        if (this.fullCurrentPage >= this.totalPages) return;
+        this.fullCurrentPage++;
+        this.scrollToGames();
+        return;
+      }
       if (this.currentPage >= this.totalPages) return;
       this.currentPage += 1;
       this.filters.offset = (this.currentPage - 1) * this.pageSize;
       await this.loadGames(false);
-      window.scrollTo({ top: document.querySelector("#games")?.offsetTop || 0, behavior: "smooth" });
+      this.scrollToGames();
     },
     async previousPage() {
+      if (this.fullBrowseMode) {
+        if (this.fullCurrentPage <= 1) return;
+        this.fullCurrentPage--;
+        this.scrollToGames();
+        return;
+      }
       if (this.currentPage <= 1) return;
       this.currentPage -= 1;
       this.filters.offset = (this.currentPage - 1) * this.pageSize;
       await this.loadGames(false);
-      window.scrollTo({ top: document.querySelector("#games")?.offsetTop || 0, behavior: "smooth" });
+      this.scrollToGames();
+    },
+    scrollToGames() {
+      this.$nextTick(() => {
+        const el = document.querySelector("#games");
+        window.scrollTo({ top: el ? el.offsetTop : 0, behavior: "smooth" });
+      });
     },
     async openDetail(game) {
       this.recordDetailStay();
@@ -438,14 +564,83 @@ Vue.createApp({
     selectGame(game) {
       return this.openDetail(game);
     },
+    enterFullBrowse() {
+      this.recordDetailStay();
+      this.fullBrowseMode = true;
+      this.currentSort = { field: null, direction: 'desc' };
+      this.fullCurrentPage = 1;
+      this.loadAllGamesForBrowse();
+    },
+    async loadAllGamesForBrowse() {
+      this.fullBrowseLoading = true;
+      try {
+        const limit = 100;
+        let allItems = [];
+        let offset = 0;
+        let total = 0;
+
+        // 首次请求获取 total
+        const firstParams = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+        const firstRes = await fetch(`${API}/api/games?${firstParams.toString()}`);
+        const firstData = await firstRes.json();
+        allItems.push(...firstData.items);
+        total = firstData.total;
+        offset += limit;
+
+        // 逐页拉取剩余数据
+        while (offset < total) {
+          const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+          const res = await fetch(`${API}/api/games?${params.toString()}`);
+          const data = await res.json();
+          allItems.push(...data.items);
+          offset += limit;
+        }
+
+        this.allGamesCache = allItems;
+      } catch (error) {
+        this.homeError = "全库数据加载失败，请稍后重试。";
+      } finally {
+        this.fullBrowseLoading = false;
+        this.$nextTick(() => {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+      }
+    },
+    toggleSort(field) {
+      if (this.currentSort.field === field) {
+        this.currentSort.direction = this.currentSort.direction === 'desc' ? 'asc' : 'desc';
+      } else {
+        this.currentSort.field = field;
+        this.currentSort.direction = 'desc';
+      }
+      // 排序后回到第 1 页
+      if (this.fullBrowseMode) {
+        this.fullCurrentPage = 1;
+      }
+    },
+    // 解析 Steam 中文日期（无视空格/汉字），如 "2017 年 9 月 15 日" → 时间戳
+    parseSteamDate(dateStr) {
+      if (!dateStr) return 0;
+      const parts = String(dateStr).match(/\d+/g);
+      if (parts && parts.length >= 3) {
+        const year = parts[0];
+        const month = parts[1].padStart(2, '0');
+        const day = parts[2].padStart(2, '0');
+        const ts = new Date(`${year}-${month}-${day}T00:00:00`).getTime();
+        return Number.isNaN(ts) ? 0 : ts;
+      }
+      return 0;
+    },
     async goHome() {
       this.recordDetailStay();
       this.page = "home";
       this.searchMode = false;
+      this.fullBrowseMode = false;
+      this.currentSort = { field: null, direction: 'desc' };
       this.filters.q = "";
       await this.flushEvents();
       await this.loadRecommendations();
-      await this.loadGames(false);
+      await this.loadGames(true);
       const savedPosition = sessionStorage.getItem("homeScrollPosition");
       if (savedPosition) {
         this.$nextTick(() => {

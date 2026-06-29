@@ -913,7 +913,8 @@ button {
 /* ── 限时折扣跑马灯 ── */
 .premium-discount-section {
   width: 100%;
-  margin-bottom: 16px;
+  margin-top: 20px;
+  margin-bottom: 50px;
   overflow: hidden;
 }
 .section-header {
@@ -953,8 +954,9 @@ button {
 }
 .premium-discount-card {
   flex: 0 0 auto;
-  width: 400px;
-  height: 200px;
+  width: 420px;
+  height: auto;
+  aspect-ratio: 460 / 215;
   position: relative;
   overflow: hidden;
   cursor: pointer;
@@ -1409,6 +1411,132 @@ button {
 .pager button:disabled {
   cursor: not-allowed;
   opacity: 0.42;
+}
+
+/* ── 可点击标题（全部游戏 →） ── */
+#allGamesTitleBtn {
+  cursor: pointer;
+  display: inline-block;
+  margin-bottom: 20px;
+}
+.clickable-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  transition: color 0.3s ease;
+}
+.clickable-title .arrow {
+  font-size: 20px;
+  transition: transform 0.3s ease;
+}
+#allGamesTitleBtn:hover .clickable-title {
+  color: #66c0f4;
+}
+#allGamesTitleBtn:hover .arrow {
+  transform: translateX(6px);
+}
+
+/* ── 分页控件容器 ── */
+.pagination-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  border: 1px solid var(--line);
+  background: rgba(16, 24, 32, 0.86);
+  padding: 14px;
+  margin-top: 4px;
+}
+.pagination-container button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+/* ── 全库布局：左侧排序栏 + 右侧游戏网格 ── */
+.library-layout-container {
+  display: flex;
+  gap: 30px;
+  align-items: flex-start;
+}
+
+/* ── 排序侧边栏 ── */
+.sort-sidebar {
+  width: 220px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, rgba(30, 40, 50, 0.96), rgba(15, 22, 32, 0.98));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 22px 18px;
+  position: sticky;
+  top: 100px;
+}
+.sort-sidebar h3 {
+  font-size: 13px;
+  color: #66c0f4;
+  margin: 0 0 16px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.sort-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.sort-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 11px 14px;
+  background: rgba(42, 48, 56, 0.8);
+  color: #ccc;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+  transition: background 0.2s, color 0.2s;
+  user-select: none;
+}
+.sort-btn:hover {
+  background: rgba(62, 166, 255, 0.35);
+  color: #fff;
+}
+.sort-btn.active {
+  background: #3ea6ff;
+  color: #fff;
+}
+.sort-arrow {
+  font-size: 13px;
+  min-width: 14px;
+  text-align: center;
+}
+
+.library-main-content {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ── 全库模式：缩小游戏卡片 ── */
+.library-mode .game-grid {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 14px;
+}
+.library-mode .game-card img {
+  height: 110px;
+}
+.library-mode .game-card h3 {
+  font-size: 14px;
+}
+.library-mode .game-card p {
+  display: none;
+}
+.library-mode .game-card div {
+  padding: 10px;
+}
+.library-mode .game-card .card-footer {
+  font-size: 13px;
 }
 .detail-page-view {
   width: min(1320px, calc(100vw - 48px));
