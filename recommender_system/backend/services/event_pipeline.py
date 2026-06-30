@@ -40,6 +40,19 @@ class EventPipeline:
                     events.append(event)
         return events[-limit:]
 
+    def global_feed(self, limit: int = 50) -> list:
+        """读取最近 N 条全局事件（用于社区动态流）"""
+        if not EVENT_LOG.exists():
+            return []
+        events = []
+        with EVENT_LOG.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    events.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        return events[-limit:]
+
     def clear_user_events(self, user_id: str) -> int:
         """清除指定用户的所有事件，返回清除条数"""
         if not EVENT_LOG.exists():

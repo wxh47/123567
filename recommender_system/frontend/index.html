@@ -419,6 +419,81 @@
               <button v-for="action in community.actions" :key="action" type="button">{{ action }}</button>
             </div>
           </section>
+
+          <!-- 社区统计面板 -->
+          <section class="community-stats-row" v-if="communityStats">
+            <article class="stat-card">
+              <span class="stat-value">{{ communityStats.active_users_today }}</span>
+              <span class="stat-label">今日活跃用户</span>
+            </article>
+            <article class="stat-card">
+              <span class="stat-value">{{ communityStats.total_events }}</span>
+              <span class="stat-label">总互动次数</span>
+            </article>
+            <article class="stat-card stat-card-game" v-if="communityStats.top_game" @click="openDetail({ appid: communityStats.top_game.appid })">
+              <span class="stat-value stat-game-name">{{ communityStats.top_game.name }}</span>
+              <span class="stat-label">最热门游戏 · {{ communityStats.top_game.count }} 次互动</span>
+            </article>
+          </section>
+
+          <!-- 社区动态流 -->
+          <section class="community-feed-section" v-if="communityFeed.length">
+            <div class="section-heading">
+              <p class="eyebrow">Live Feed</p>
+              <h2>社区实时动态</h2>
+            </div>
+            <div class="community-feed">
+              <article
+                v-for="(ev, idx) in communityFeed"
+                :key="ev.ts + '-' + idx"
+                class="feed-item"
+                :class="{ clickable: !!ev.appid }"
+              >
+                <div class="feed-avatar" @click="ev.appid && openDetail({ appid: ev.appid })">{{ ev.user_id?.charAt(0)?.toUpperCase() || '?' }}</div>
+                <div class="feed-body">
+                  <div class="feed-line" @click="ev.appid && openDetail({ appid: ev.appid })">
+                    <strong>{{ ev.user_id }}</strong>
+                    <span>{{ communityFeedActionText(ev) }}</span>
+                  </div>
+                  <div class="feed-meta">
+                    <span class="feed-time">{{ communityFeedTimeAgo(ev.ts) }}</span>
+                    <span v-if="ev.payload?.rating" class="feed-extra">评分 {{ ev.payload.rating }}</span>
+                    <span v-if="ev.stay_ms" class="feed-extra">{{ Math.round(ev.stay_ms / 60000 * 10) / 10 }} 分钟</span>
+                  </div>
+                  <!-- 互动按钮 -->
+                  <div class="feed-actions">
+                    <button class="feed-action-btn" :class="{ liked: ev._liked }" type="button" @click.stop="toggleCommunityLike(ev)">
+                      👍 {{ ev.likes || 0 }}
+                    </button>
+                    <button class="feed-action-btn" type="button" @click.stop="toggleComments(ev)">
+                      💬 {{ ev.comments_count || 0 }}
+                    </button>
+                  </div>
+                  <!-- 评论区 -->
+                  <div class="feed-comments" v-if="communityExpandedComments[ev.ts]">
+                    <div class="comment-list" v-if="communityComments[ev.ts]?.length">
+                      <div class="comment-item" v-for="(c, ci) in communityComments[ev.ts]" :key="ci">
+                        <strong>{{ c.user_id }}</strong>
+                        <span>{{ c.text }}</span>
+                        <small>{{ communityCommentTimeAgo(c.ts) }}</small>
+                      </div>
+                    </div>
+                    <p class="comment-empty" v-else>暂无评论，来说两句吧。</p>
+                    <form class="comment-form" @submit.prevent="submitComment(ev)">
+                      <input
+                        v-model="communityCommentText[ev.ts]"
+                        type="text"
+                        placeholder="写下你的评论..."
+                        autocomplete="off"
+                      >
+                      <button type="submit">发送</button>
+                    </form>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+
           <section class="feature-grid">
             <article v-for="section in community.sections" :key="section.title">
               <h2>{{ section.title }}</h2>
@@ -612,7 +687,7 @@
   </div>
 
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-  <script src="community.js?v=20260624-community-ai"></script>
+  <script src="community.js?v=20260629-community-feed"></script>
   <script src="ai-analysis.js?v=20260624-community-ai"></script>
   <script type="importmap">
     {

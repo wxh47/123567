@@ -1,3 +1,4 @@
+import time
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -10,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from repositories.game_repository import get_game_repository
 from schemas import EventBatch, LoginRequest, LoginResponse, PurchaseRequest, PurchaseResponse, RecommendationResponse, SteamLibraryResponse, SteamLibrarySyncRequest, SteamProfileRequest
+from services.community_store import CommunityStore
 from services.event_pipeline import EventPipeline
 from services.recommendation_service import RecommendationService
 from services.steam_service import SteamService
@@ -37,6 +39,7 @@ async def disable_frontend_cache(request: Request, call_next):
 
 repo = get_game_repository()
 events = EventPipeline()
+community_store = CommunityStore()
 recommendations = RecommendationService(repo, events)
 steam = SteamService()
 analysis = UserAnalysis(repo, events)
@@ -174,6 +177,81 @@ def get_recommendations(
 def ingest_events(payload: EventBatch, authorization: Optional[str] = Header(default=None)):
     require_token(authorization)
     return events.publish_batch([item.model_dump() for item in payload.batch])
+
+
+@app.get("/api/community/feed")
+def community_feed(limit: int = Query(default=40, ge=1, le=80)):
+    raw = events.global_feed(limit)
+    result = []
+    for ev in reversed(raw):
+        appid = ev.get("appid")
+        game_name = None
+        cover_path = None
+        if appid:
+            game = repo.get_game(int(appid))
+            if game:
+                game_name = game.get("name")
+                cover_path = game.get("cover_path")
+        ts = ev.get("ts")
+        likes = community_store.get_likes(ts)
+        comments = community_store.get_comments(ts)
+        result.append({
+            "ts": ts,
+            "user_id": ev.get("user_id", ""),
+            "event_type": ev.get("event_type", ""),
+            "appid": appid,
+            "value": ev.get("value"),
+            "stay_ms": ev.get("stay_ms"),
+            "payload": ev.get("payload", {}),
+            "game_name": game_name,
+            "cover_path": cover_path,
+            "likes": len(likes),
+            "comments_count": len(comments),
+        })
+    return {"items": result}
+
+
+@app.get("/api/community/stats")
+def community_stats():
+    raw = events.global_feed(99999)
+    today_start_ms = (int(time.time()) - int(time.time()) % 86400) * 1000
+    active_users = set()
+    total_events = len(raw)
+    game_counter = {}
+    for ev in raw:
+        if ev.get("ts", 0) >= today_start_ms:
+            active_users.add(ev.get("user_id", ""))
+        appid = ev.get("appid")
+        if appid:
+            game_counter[appid] = game_counter.get(appid, 0) + 1
+    top_game = None
+    if game_counter:
+        top_appid = max(game_counter, key=game_counter.get)
+        game = repo.get_game(int(top_appid))
+        if game:
+            top_game = {"appid": top_appid, "name": game.get("name"), "count": game_counter[top_appid]}
+    return {
+        "active_users_today": len(active_users),
+        "total_events": total_events,
+        "top_game": top_game,
+    }
+
+
+@app.post("/api/community/like")
+def community_like(event_ts: int, user_id: str = "guest"):
+    return community_store.toggle_like(event_ts, user_id)
+
+
+@app.get("/api/community/comments")
+def get_comments(event_ts: int):
+    return {"items": community_store.get_comments(event_ts)}
+
+
+@app.post("/api/community/comment")
+def add_comment(event_ts: int, user_id: str = "guest", text: str = ""):
+    if not text.strip():
+        raise HTTPException(status_code=422, detail="评论内容不能为空")
+    return community_store.add_comment(event_ts, user_id, text.strip())
 
 
 @app.post("/api/purchase", response_model=PurchaseResponse)

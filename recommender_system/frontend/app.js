@@ -8,6 +8,11 @@ Vue.createApp({
       page: "login",
       username: "monkey",
       community: window.COMMUNITY_CONFIG || { title: "社区", subtitle: "", sections: [], actions: [] },
+      communityFeed: [],
+      communityStats: null,
+      communityExpandedComments: {},
+      communityComments: {},
+      communityCommentText: {},
       aiAnalysis: window.AI_ANALYSIS_CONFIG || { navLabel: "AI分析", title: "AI分析", subtitle: "", cards: [] },
       preferredCollapsed: false,
       preferredPage: 1,
@@ -717,7 +722,72 @@ Vue.createApp({
     async goCommunity() {
       this.recordDetailStay();
       this.page = "community";
+      this.communityFeed = [];
+      this.communityStats = null;
+      this.communityExpandedComments = {};
+      this.communityComments = {};
+      this.communityCommentText = {};
+      window.loadCommunityFeed().then(() => {
+        this.communityFeed = window.COMMUNITY_CONFIG.feed;
+      });
+      window.loadCommunityStats().then(stats => {
+        if (stats) this.communityStats = stats;
+      });
       window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    communityFeedActionText(ev) {
+      return window.communityFeedActionText(ev);
+    },
+    communityFeedTimeAgo(ts) {
+      return window.communityFeedTimeAgo(ts);
+    },
+    // ── 点赞 ──
+    async toggleCommunityLike(ev) {
+      const uid = this.user.user_id || "guest";
+      try {
+        const res = await fetch(`/api/community/like?event_ts=${ev.ts}&user_id=${encodeURIComponent(uid)}`, { method: "POST" });
+        const data = await res.json();
+        ev.likes = data.count;
+        ev._liked = data.liked;
+        this.communityFeed = [...this.communityFeed];
+      } catch (e) { /* ignore */ }
+    },
+    // ── 展开/收起评论 ──
+    async toggleComments(ev) {
+      const key = String(ev.ts);
+      if (this.communityExpandedComments[key]) {
+        this.communityExpandedComments[key] = false;
+      } else {
+        this.communityExpandedComments[key] = true;
+        if (!this.communityComments[key]) {
+          try {
+            const res = await fetch(`/api/community/comments?event_ts=${ev.ts}`);
+            const data = await res.json();
+            this.communityComments[key] = data.items || [];
+          } catch (e) {
+            this.communityComments[key] = [];
+          }
+        }
+      }
+      this.communityExpandedComments = { ...this.communityExpandedComments };
+    },
+    async submitComment(ev) {
+      const key = String(ev.ts);
+      const text = (this.communityCommentText[key] || "").trim();
+      if (!text) return;
+      const uid = this.user.user_id || "guest";
+      try {
+        const res = await fetch(`/api/community/comment?event_ts=${ev.ts}&user_id=${encodeURIComponent(uid)}&text=${encodeURIComponent(text)}`, { method: "POST" });
+        const comment = await res.json();
+        if (!this.communityComments[key]) this.communityComments[key] = [];
+        this.communityComments[key].push(comment);
+        this.communityComments = { ...this.communityComments };
+        ev.comments_count = (ev.comments_count || 0) + 1;
+        this.communityCommentText[key] = "";
+      } catch (e) { /* ignore */ }
+    },
+    communityCommentTimeAgo(ts) {
+      return window.communityCommentTimeAgo(ts);
     },
     goAiAnalysis() {
       this.recordDetailStay();
